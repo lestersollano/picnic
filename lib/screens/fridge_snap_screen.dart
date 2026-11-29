@@ -308,7 +308,6 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
   }
 
   Widget _footer(int n) {
-    final bool hasPhotos = n > 0;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -329,13 +328,11 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
           child: Row(
             children: <Widget>[
               CircleIconButton(
-                icon: hasPhotos ? LucideIcons.trash : LucideIcons.camera,
-                tooltip: hasPhotos ? 'Remove all photos' : 'Take a photo',
+                icon: LucideIcons.camera,
+                tooltip: 'Take a photo',
                 size: 72,
                 iconSize: 28,
-                onTap: hasPhotos
-                    ? () => setState(() => _photos.clear())
-                    : _addFromCamera,
+                onTap: _addFromCamera,
               ),
               const SizedBox(width: 14),
               Expanded(

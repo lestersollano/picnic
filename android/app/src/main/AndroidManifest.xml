@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Post photos are loaded from Unsplash over HTTPS. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="picnic"
         android:name="${applicationName}"

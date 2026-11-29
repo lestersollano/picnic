@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picnic/main.dart';
 import 'package:picnic/screens/fridge_snap_screen.dart';
@@ -53,7 +54,7 @@ void main() {
       MaterialApp(theme: buildAppTheme(), home: const HomeScreen()),
     );
 
-    await tester.tap(find.text('Snap your fridge'));
+    await tester.tap(find.byIcon(LucideIcons.camera));
     await tester.pump(); // The route animation starts at t = 0.
 
     // First quarter: home is fading out, the snap page has not appeared yet.
@@ -88,7 +89,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(theme: buildAppTheme(), home: const HomeScreen()),
     );
-    await tester.tap(find.text('Snap your fridge'));
+    await tester.tap(find.byIcon(LucideIcons.camera));
     await tester.pumpAndSettle();
 
     await tester.pageBack();

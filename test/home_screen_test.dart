@@ -11,11 +11,12 @@ void main() {
       MaterialApp(theme: buildAppTheme(), home: const HomeScreen());
 
   testWidgets(
-    'home shows the snap button and the island floats at the bottom',
+    'home shows the feed and the island floats at the bottom',
     (WidgetTester tester) async {
       await tester.pumpWidget(buildHome());
 
-      expect(find.text('Snap your fridge'), findsOneWidget);
+      expect(find.text('maya_cooks'), findsOneWidget);
+      expect(find.byTooltip('Snap your fridge'), findsOneWidget);
       expect(find.byIcon(LucideIcons.house), findsOneWidget);
 
       // The island is anchored to the bottom and inset from the screen edges.
@@ -50,17 +51,30 @@ void main() {
     expect(tester.widget<Icon>(find.byIcon(LucideIcons.house)).color, kMuted);
   });
 
-  testWidgets('snap button opens the fridge snap page', (
+  testWidgets('snap shortcut opens the fridge snap page', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildHome());
 
-    await tester.tap(find.text('Snap your fridge'));
+    await tester.tap(find.byIcon(LucideIcons.camera));
     await tester.pumpAndSettle();
 
     expect(find.byType(FridgeSnapScreen), findsOneWidget);
     expect(find.textContaining('Take a snap of'), findsOneWidget);
     expect(find.byIcon(LucideIcons.arrow_left), findsOneWidget);
+  });
+
+  testWidgets('multi-image posts page through their photos', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildHome());
+
+    expect(find.text('1/2'), findsOneWidget);
+
+    await tester.drag(find.byType(PageView).first, const Offset(-420, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2/2'), findsOneWidget);
   });
 
   testWidgets('island fits on a narrow phone', (WidgetTester tester) async {
@@ -71,6 +85,9 @@ void main() {
     await tester.pumpWidget(buildHome());
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(Tooltip), findsNWidgets(4));
+    expect(find.byIcon(LucideIcons.house), findsOneWidget);
+    expect(find.byIcon(LucideIcons.refrigerator), findsOneWidget);
+    expect(find.byIcon(LucideIcons.book_open), findsOneWidget);
+    expect(find.byIcon(LucideIcons.user), findsOneWidget);
   });
 }

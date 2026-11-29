@@ -7,7 +7,7 @@ void main() {
     await tester.pumpWidget(const FridgeApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to Picnic'), findsOneWidget);
-    expect(find.text('Snap your fridge'), findsOneWidget);
+    expect(find.text('Picnic'), findsOneWidget);
+    expect(find.text('maya_cooks'), findsOneWidget);
   });
 }
