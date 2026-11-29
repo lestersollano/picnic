@@ -33,6 +33,7 @@ dependencies:
     flutter_lucide: ^1.80.0
     image_picker: ^1.1.2
     http: ^1.2.2
+    video_player: ^2.14.1
 
 dev_dependencies:
     flutter_test:
@@ -55,6 +56,29 @@ flutter:
     # included with your application, so that you can use the icons in
     # the material Icons class.
     uses-material-design: true
+
+    # Full-screen pastel backgrounds and the loading-page clips. New
+    # `background_*.jpeg` files should also be listed in
+    # `lib/widgets/app_background.dart`.
+    assets:
+        - assets/animations/mascot_snap_photo.mp4
+        - assets/animations/writing.mp4
+        - assets/images/background_1.jpeg
+        - assets/images/background_2.jpeg
+        - assets/images/background_3.jpeg
+
+    # Rounded geometric sans used across the app (SIL Open Font License).
+    fonts:
+        - family: Nunito
+          fonts:
+              - asset: assets/fonts/Nunito-Regular.ttf
+                weight: 400
+              - asset: assets/fonts/Nunito-SemiBold.ttf
+                weight: 600
+              - asset: assets/fonts/Nunito-Bold.ttf
+                weight: 700
+              - asset: assets/fonts/Nunito-ExtraBold.ttf
+                weight: 800
 
     # To add assets to your application, add an assets section, like this:
     # assets:

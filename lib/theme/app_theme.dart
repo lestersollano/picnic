@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 
+import 'page_transitions.dart';
+
 // Palette sampled from assets/images/mascot.png: the fridge's cream shell,
 // periwinkle-blue trim, navy outline, bright blue camera and blush cheeks.
-// Every screen keeps a plain white canvas; the tint lives in the surfaces.
+// Screens sit on pastel photo backgrounds; the tint lives in the surfaces.
 
-/// Screen background. Kept pure white on every screen.
+/// Surface white for cards, sheets and controls that float over the
+/// app-wide background artwork (see `widgets/app_background.dart`).
 const Color kBg = Color(0xFFFFFFFF);
+
+/// Soft white used behind loading states so their content sits on a calmer
+/// surface than the rest of the app's pure-white chrome.
+const Color kLoadingBg = Color(0xFFF6F6F6);
 
 /// Primary text: the mascot's deep navy outline, softened for long reading.
 const Color kInk = Color(0xFF2A3550);
@@ -24,6 +31,10 @@ const Color kAccentSky = Color(0xFF76B2EF);
 
 /// Soft blue wash for selected pills and tinted chips.
 const Color kAccentWash = Color(0xFFEAF2FD);
+
+/// Warm yellow used for little hand-drawn accents (sparkles, highlights).
+const Color kSun = Color(0xFFFFC94A);
+const Color kSunSoft = Color(0xFFFFE08A);
 
 /// Hairline borders tuned slightly blue so they sit with the accent.
 const Color kLine = Color(0xFFE3EBF6);
@@ -80,18 +91,39 @@ ThemeData buildAppTheme() {
         onError: Colors.white,
       );
 
-  final TextTheme textTheme = ThemeData.light().textTheme.apply(
-    bodyColor: kInk,
-    displayColor: kInk,
-  );
+  final TextTheme textTheme = ThemeData.light().textTheme
+      .apply(fontFamily: 'Nunito', bodyColor: kInk, displayColor: kInk)
+      .copyWith(
+        bodyLarge: const TextStyle(fontFamily: 'Nunito', color: kInk),
+        bodyMedium: const TextStyle(fontFamily: 'Nunito', color: kInk),
+        bodySmall: const TextStyle(fontFamily: 'Nunito', color: kMuted),
+        labelLarge: const TextStyle(
+          fontFamily: 'Nunito',
+          fontWeight: FontWeight.w700,
+          color: kInk,
+        ),
+      );
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Nunito',
     colorScheme: scheme,
     scaffoldBackgroundColor: kBg,
     canvasColor: kBg,
     textTheme: textTheme,
     iconTheme: const IconThemeData(color: kInk),
+    // Every page fades out to the blank canvas, then the next one fades in,
+    // regardless of the platform's default slide/zoom transition.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: FadeThroughPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: FadeThroughPageTransitionsBuilder(),
+        TargetPlatform.iOS: FadeThroughPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeThroughPageTransitionsBuilder(),
+        TargetPlatform.macOS: FadeThroughPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeThroughPageTransitionsBuilder(),
+      },
+    ),
     dividerTheme: const DividerThemeData(color: kLine, thickness: 1, space: 1),
     appBarTheme: const AppBarTheme(
       backgroundColor: kBg,

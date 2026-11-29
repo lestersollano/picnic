@@ -1,187 +1,79 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_lucide/flutter_lucide.dart';
 
-import '../models/food_item.dart';
 import '../models/recipe.dart';
-import '../services/fridge_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/flat_app_bar.dart';
-import '../widgets/food_placeholder.dart';
-import '../widgets/primary_button.dart';
 import '../widgets/recipe_card.dart';
 import '../widgets/screen_title.dart';
 import 'recipe_detail_screen.dart';
 
-class RecipesScreen extends StatefulWidget {
-  const RecipesScreen({super.key, required this.items});
-  final List<FoodItem> items;
-  @override
-  State<RecipesScreen> createState() => _RecipesScreenState();
-}
+/// The results page. Recipe generation and its loading page live in
+/// `loading/recipes_loading_screen.dart`; this page only renders the result.
+class RecipesScreen extends StatelessWidget {
+  const RecipesScreen({super.key, required this.result});
 
-class _RecipesScreenState extends State<RecipesScreen> {
+  final RecipeResult result;
+
   static const TextStyle _titleStyle = TextStyle(
     fontSize: 17,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.2,
     color: kInk,
   );
-  static const TextStyle _bodyStyle = TextStyle(
-    fontSize: 12,
-    height: 1.4,
-    color: kMuted,
-  );
 
-  bool _loading = true;
-  String? _error;
-  List<Recipe> _canMakeNow = <Recipe>[];
-  List<Recipe> _needToBuy = <Recipe>[];
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  void _open(BuildContext context, Recipe recipe) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RecipeDetailScreen(recipe: recipe),
+      ),
+    );
   }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final r = await generateRecipes(widget.items);
-      if (!mounted) return;
-      setState(() {
-        _canMakeNow = r.canMakeNow;
-        _needToBuy = r.needToBuy;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unexpected error: $e';
-        _loading = false;
-      });
-    }
-  }
-
-  void _open(Recipe r) => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => RecipeDetailScreen(recipe: r)),
-  );
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBg,
-      appBar: flatAppBar(),
-      body: SafeArea(child: _body()),
-    );
-  }
-
-  Widget _body() {
-    if (_loading) return _loadingState();
-    if (_error != null) return _errorState();
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const ScreenTitle(step: 'Step 3 of 3', title: 'Your recipes'),
-          _section(
-            'Ready to make',
-            _canMakeNow,
-            accent: kAccent,
-            tint: kAccentWash,
-          ),
-          _section(
-            'Missing a few ingredients',
-            _needToBuy,
-            accent: kAlert,
-            tint: kAlertBg,
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  Widget _loadingState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: SizedBox(
-          width: 272,
-          child: _SurfaceCard(
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: flatAppBar(),
+        body: SafeArea(
+          child: SingleChildScrollView(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const FoodPlaceholder(height: 156, radius: 14),
-                const SizedBox(height: 12),
-                const Text('Building your recipes', style: _titleStyle),
-                const SizedBox(height: 8),
-                const Text(
-                  'Matching what is in your fridge against our recipe book.',
-                  style: _bodyStyle,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: <Widget>[
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: kAccent,
+                const ScreenTitle(title: 'Your recipes'),
+                // The header stays put while the freshly loaded sections fade
+                // in.
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  builder: (
+                    BuildContext context,
+                    double opacity,
+                    Widget? child,
+                  ) => Opacity(opacity: opacity, child: child),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      _section(
+                        context,
+                        'Ready to make',
+                        result.canMakeNow,
+                        accent: kAccent,
+                        tint: kAccentWash,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Generating recipes...',
-                      style: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _errorState() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: SizedBox(
-          width: 272,
-          child: _SurfaceCard(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: const BoxDecoration(
-                    color: kAlertBg,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    LucideIcons.circle_exclamation_point,
-                    size: 22,
-                    color: kAlert,
+                      _section(
+                        context,
+                        'Missing a few ingredients',
+                        result.needToBuy,
+                        accent: kAlert,
+                        tint: kAlertBg,
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'We couldn\u2019t build recipes',
-                  style: _titleStyle,
-                ),
-                const SizedBox(height: 8),
-                Text(_error!, style: _bodyStyle),
-                const SizedBox(height: 16),
-                PrimaryButton(label: 'Retry', onTap: _load),
               ],
             ),
           ),
@@ -191,6 +83,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
   }
 
   Widget _section(
+    BuildContext context,
     String title,
     List<Recipe> recipes, {
     required Color accent,
@@ -253,35 +146,13 @@ class _RecipesScreenState extends State<RecipesScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               itemCount: recipes.length,
               separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => RecipeCard(
+              itemBuilder: (_, int i) => RecipeCard(
                 recipe: recipes[i],
-                onTap: () => _open(recipes[i]),
+                onTap: () => _open(context, recipes[i]),
               ),
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Same surface treatment as [RecipeCard]: white, hairline border,
-/// soft blue shadow and 20px rounded corners.
-class _SurfaceCard extends StatelessWidget {
-  const _SurfaceCard({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: kBg,
-      elevation: 6,
-      shadowColor: kAccent.withValues(alpha: 0.24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadiusLg),
-        side: const BorderSide(color: kLine),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(padding: const EdgeInsets.all(12), child: child),
     );
   }
 }

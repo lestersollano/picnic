@@ -4,34 +4,55 @@ import '../theme/app_theme.dart';
 import 'step_label.dart';
 
 class ScreenTitle extends StatelessWidget {
-  const ScreenTitle({super.key, this.step, required this.title, this.sub});
+  const ScreenTitle({
+    super.key,
+    this.step,
+    required this.title,
+    this.sub,
+    this.padding = const EdgeInsets.fromLTRB(20, 4, 20, 0),
+    this.titleSize = 28,
+    this.subSize = 14,
+    this.titleWeight = FontWeight.w800,
+    this.subWeight = FontWeight.w400,
+  });
+
   final String? step, sub;
   final String title;
+  final EdgeInsetsGeometry padding;
+  final double titleSize, subSize;
+  final FontWeight titleWeight, subWeight;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          if (step != null) StepLabel(step!),
-          const SizedBox(height: 6),
+          if (step != null) ...<Widget>[
+            StepLabel(step!),
+            const SizedBox(height: 8),
+          ],
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 28,
+            style: TextStyle(
+              fontSize: titleSize,
               height: 1.15,
-              fontWeight: FontWeight.w700,
+              fontWeight: titleWeight,
               letterSpacing: -0.5,
               color: kInk,
             ),
           ),
           if (sub != null) ...<Widget>[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Text(
               sub!,
-              style: const TextStyle(fontSize: 14, height: 1.4, color: kMuted),
+              style: TextStyle(
+                fontSize: subSize,
+                height: 1.45,
+                fontWeight: subWeight,
+                color: kMuted,
+              ),
             ),
           ],
         ],

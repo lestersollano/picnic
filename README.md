@@ -39,7 +39,10 @@ lib/
     ├── fridge_snap_screen.dart
     ├── review_items_screen.dart
     ├── recipes_screen.dart
-    └── recipe_detail_screen.dart
+    ├── recipe_detail_screen.dart
+    └── loading/                 # one page per waiting state
+        ├── fridge_scan_loading_screen.dart
+        └── recipes_loading_screen.dart
 ```
 
 The design takes its palette from the fridge mascot in

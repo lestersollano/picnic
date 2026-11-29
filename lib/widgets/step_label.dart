@@ -7,7 +7,7 @@ class StepLabel extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
     decoration: BoxDecoration(
       color: kAccentWash,
       borderRadius: BorderRadius.circular(999),
@@ -15,9 +15,10 @@ class StepLabel extends StatelessWidget {
     child: Text(
       text.toUpperCase(),
       style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.9,
+        fontSize: 12,
+        height: 1.1,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.7,
         color: kAccentDeep,
       ),
     ),

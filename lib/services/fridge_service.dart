@@ -4,7 +4,7 @@ import '../data/fake_recipes.dart';
 import '../models/food_item.dart';
 import '../models/recipe.dart';
 
-const Duration kFakeDelay = Duration(milliseconds: 500);
+const Duration kFakeDelay = Duration(milliseconds: 5000);
 
 const List<String> _fakeItemNames = <String>[
   'eggs',

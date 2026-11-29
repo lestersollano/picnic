@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/food_item.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/dashed_rounded_border_painter.dart';
 import '../widgets/flat_app_bar.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/screen_title.dart';
-import 'recipes_screen.dart';
+import 'loading/recipes_loading_screen.dart';
 
 class ReviewItemsScreen extends StatefulWidget {
   const ReviewItemsScreen({super.key, required this.items});
@@ -24,8 +26,100 @@ class _EditSession {
   final String? undoBefore;
 }
 
+/// Width of the fixed emoji column inside each card (including its horizontal
+/// padding), plus the gap between the emoji and the editable name. The emoji is
+/// not part of the text field.
+const double _kEmojiWidth = 30;
+const EdgeInsets _kEmojiPadding = EdgeInsets.symmetric(horizontal: 4);
+const double _kEmojiGap = 6;
+
+/// Inner horizontal padding of the card. Applied on both sides, the emoji's
+/// leading space (card padding + emoji padding) matches the text's trailing
+/// space (name field slack + card padding).
+const double _kCardHorizontalPadding = 8;
+
+/// Width of the compact icon buttons (save, cancel, undo), used to keep the
+/// swipe surface clear of them.
+const double _kMiniActionWidth = 30;
+
+/// The name field's text style is shared with the measuring pass below so the
+/// card can be sized to the exact text width instead of the field's hint.
+const TextStyle _kNameStyle = TextStyle(
+  fontFamily: 'Nunito',
+  fontSize: 14,
+  fontWeight: FontWeight.w400,
+  letterSpacing: 0,
+);
+const String _kNameHint = 'Item name';
+
+/// A little room after the last glyph for the caret and rounding.
+const double _kNameFieldSlack = 4;
+
+/// Gap between cards in the wrapping grid.
+const double _kCardGap = 10;
+
+/// A card must travel at least this fraction of its width, or be flung fast
+/// enough, before the swipe toggles it.
+const double _kSwipeTrigger = 0.3;
+
+/// The card slides at most this fraction of its width, revealing the hint
+/// underneath without letting the card leave its own bounds.
+const double _kSwipeMax = 0.5;
+
 class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
   static final RegExp _letterPattern = RegExp(r'\p{L}', unicode: true);
+
+  /// First keyword found in an item's name wins, so the more specific foods
+  /// are listed before the generic ones they contain.
+  static const Map<String, String> _foodEmojis = <String, String>{
+    'egg': '\u{1F95A}',
+    'milk': '\u{1F95B}',
+    'cheese': '\u{1F9C0}',
+    'butter': '\u{1F9C8}',
+    'yogurt': '\u{1F95B}',
+    'pepper': '\u{1FAD1}',
+    'onion': '\u{1F9C5}',
+    'garlic': '\u{1F9C4}',
+    'tomato': '\u{1F345}',
+    'spinach': '\u{1F96C}',
+    'lettuce': '\u{1F96C}',
+    'cabbage': '\u{1F96C}',
+    'broccoli': '\u{1F966}',
+    'mushroom': '\u{1F344}',
+    'cucumber': '\u{1F952}',
+    'carrot': '\u{1F955}',
+    'potato': '\u{1F954}',
+    'corn': '\u{1F33D}',
+    'avocado': '\u{1F951}',
+    'rice': '\u{1F35A}',
+    'pasta': '\u{1F35D}',
+    'noodle': '\u{1F35C}',
+    'bread': '\u{1F35E}',
+    'lemon': '\u{1F34B}',
+    'lime': '\u{1F34B}',
+    'orange': '\u{1F34A}',
+    'apple': '\u{1F34E}',
+    'banana': '\u{1F34C}',
+    'grape': '\u{1F347}',
+    'watermelon': '\u{1F349}',
+    'pineapple': '\u{1F34D}',
+    'mango': '\u{1F96D}',
+    'strawberry': '\u{1F353}',
+    'berry': '\u{1F353}',
+    'chicken': '\u{1F357}',
+    'beef': '\u{1F969}',
+    'steak': '\u{1F969}',
+    'pork': '\u{1F416}',
+    'bacon': '\u{1F953}',
+    'fish': '\u{1F41F}',
+    'salmon': '\u{1F41F}',
+    'shrimp': '\u{1F990}',
+    'bean': '\u{1FAD8}',
+    'tofu': '\u{1FAD8}',
+    'honey': '\u{1F36F}',
+    'chocolate': '\u{1F36B}',
+    'coffee': '\u{2615}',
+  };
 
   late final List<FoodItem> _items;
 
@@ -109,9 +203,13 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
     });
   }
 
-  void _removeItem(int index) {
-    if (_focusNodes[index].hasFocus) _focusNodes[index].unfocus();
-    setState(() => _items[index].isDeleted = true);
+  /// Marks the card deselected, or brings it back if it already was. The item
+  /// itself stays in the list so its name (and undo history) survives the
+  /// round trip.
+  void _toggleSelected(int index) {
+    final int editing = _sessions.indexWhere((e) => e != null);
+    if (editing != -1) _commitEdit(editing);
+    setState(() => _items[index].isDeleted = !_items[index].isDeleted);
   }
 
   void _commitEdit(int index) {
@@ -175,60 +273,138 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
   void _findRecipes() {
     final int editing = _sessions.indexWhere((e) => e != null);
     if (editing != -1) _commitEdit(editing);
+    final List<FoodItem> items = _items
+        .where((e) => !e.isDeleted && e.name.trim().isNotEmpty)
+        .map((e) => e.copy()..name = e.name.trim())
+        .toList();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => RecipesScreen(
-          items: _items
-              .where((e) => !e.isDeleted && e.name.trim().isNotEmpty)
-              .map((e) => e.copy()..name = e.name.trim())
-              .toList(),
-        ),
+        builder: (_) => RecipesLoadingScreen(items: items),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBg,
-      appBar: flatAppBar(),
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            ScreenTitle(
-              step: 'Step 2 of 3',
-              title: 'Review your items',
-              sub:
-                  '$_activeCount of ${_items.length} selected. Tap a name to edit it, or remove what\u2019s wrong.',
-            ),
-            Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                itemCount: _items.length + 1,
-                itemBuilder: (_, i) =>
-                    i < _items.length ? _row(i) : _addItemTile(),
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: flatAppBar(),
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              ScreenTitle(
+                title: 'Review your items',
+                sub:
+                    '$_activeCount of ${_items.length} selected. Tap a name to edit it, or swipe a card from left to right to deselect or reselect it.',
+              ),
+              Expanded(
+                // Wrap is Flutter's flex-wrap. Each card is as wide as its
+                // content, and every run is centered in the available width.
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: _kCardGap,
+                    runSpacing: _kCardGap,
+                    children: <Widget>[
+                      for (int i = 0; i < _items.length; i++) _row(i),
+                      _addItemTile(),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: PrimaryButton(
+                  label: 'Find recipes',
+                  onTap: _activeCount == 0 ? null : _findRecipes,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The food emoji for [name], falling back to a neutral plate for anything
+  /// that isn't mapped yet.
+  String _emojiFor(String name) {
+    final String lower = name.toLowerCase();
+    for (final MapEntry<String, String> entry in _foodEmojis.entries) {
+      if (lower.contains(entry.key)) return entry.value;
+    }
+    return '\u{1F37D}\u{FE0F}';
+  }
+
+  /// A fixed, non-editable emoji column inside the card. The name field stays
+  /// separate so editing the text never changes or removes the emoji.
+  Widget _emojiSlot(int index) {
+    final item = _items[index];
+    return SizedBox(
+      width: _kEmojiWidth,
+      child: Padding(
+        padding: _kEmojiPadding,
+        child: Center(
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 150),
+            opacity: item.isDeleted ? 0.35 : 1,
+            child: ExcludeSemantics(
+              child: Text(
+                _emojiFor(item.name),
+                style: const TextStyle(fontSize: 20, height: 1),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: PrimaryButton(
-                label: 'Find recipes',
-                onTap: _activeCount == 0 ? null : _findRecipes,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _row(int index) {
-    final item = _items[index];
-    final deleted = item.isDeleted;
-    final editing = _isEditing(index);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+    final FoodItem item = _items[index];
+    return _itemCard(
+      index,
+      deleted: item.isDeleted,
+      editing: _isEditing(index),
+    );
+  }
+
+  Widget _itemCard(int index, {required bool deleted, required bool editing}) {
+    final bool showUndo = !deleted && !editing && _undoNames[index] != null;
+    // Size the name field from the glyphs themselves. Using the field's own
+    // intrinsic width would let the "Item name" hint stretch short names,
+    // making the card's side padding inconsistent.
+    final TextPainter name = TextPainter(
+      text: TextSpan(
+        text: _controllers[index].text.isEmpty
+            ? _kNameHint
+            : _controllers[index].text,
+        style: _kNameStyle,
+      ),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+    )..layout();
+    final double nameWidth = name.width + _kNameFieldSlack;
+
+    return _SwipeToToggle(
+      // A card that is being edited needs every pointer event for its text
+      // field, so swiping is off until the edit is committed or cancelled.
+      enabled: !editing,
+      onTap: deleted ? null : () => _focusNodes[index].requestFocus(),
+      onToggle: () => _toggleSelected(index),
+      hintIcon: deleted ? LucideIcons.circle_check : LucideIcons.circle_minus,
+      hintColor: deleted ? kAccent : kAlert,
+      hintBackground: deleted ? kAccentWash : kBlushWash,
+      // Keep the undo action clickable instead of burying it under the swipe
+      // surface.
+      overlayInset: showUndo
+          ? const EdgeInsets.only(
+              right: _kCardHorizontalPadding + _kMiniActionWidth,
+            )
+          : EdgeInsets.zero,
       child: Material(
         color: deleted ? kCream : kBg,
         shape: RoundedRectangleBorder(
@@ -236,44 +412,76 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
           side: BorderSide(color: editing ? kAccentLight : kLine),
         ),
         clipBehavior: Clip.antiAlias,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: deleted ? null : () => _focusNodes[index].requestFocus(),
-          child: Container(
-            padding: const EdgeInsets.only(left: 16, right: 4),
-            constraints: const BoxConstraints(minHeight: 52),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: _kCardHorizontalPadding,
+            ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _controllers[index],
-                    focusNode: _focusNodes[index],
-                    enabled: !deleted,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: index == _items.length - 1
-                        ? TextInputAction.done
-                        : TextInputAction.next,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: deleted ? kMuted : kInk,
-                      decoration: deleted ? TextDecoration.lineThrough : null,
+                _emojiSlot(index),
+                const SizedBox(width: _kEmojiGap),
+                Flexible(
+                  child: SizedBox(
+                    width: nameWidth,
+                    child: TextField(
+                      controller: _controllers[index],
+                      focusNode: _focusNodes[index],
+                      enabled: !deleted,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: index == _items.length - 1
+                          ? TextInputAction.done
+                          : TextInputAction.next,
+                      style: _kNameStyle.copyWith(
+                        color: deleted ? kMuted : kInk,
+                        decoration: deleted ? TextDecoration.lineThrough : null,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: _kNameHint,
+                        hintStyle: _kNameStyle.copyWith(
+                          color: kMuted.withValues(alpha: 0.7),
+                        ),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                        ),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _submitName(index),
                     ),
-                    decoration: const InputDecoration(
-                      hintText: 'Item name',
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    onSubmitted: (_) => _submitName(index),
                   ),
                 ),
-                _actions(index, editing: editing),
+                // Save and cancel share the name's row so an editing card
+                // stays a single line.
+                if (editing) ...<Widget>[
+                  const SizedBox(width: 2),
+                  _miniIconButton(
+                    tooltip: 'Cancel',
+                    icon: LucideIcons.x,
+                    onPressed: () => _cancelEdit(index),
+                  ),
+                  const SizedBox(width: 2),
+                  _miniIconButton(
+                    tooltip: 'Save',
+                    icon: LucideIcons.check,
+                    color: kAccent,
+                    onPressed: () => _commitEdit(index),
+                  ),
+                ] else if (showUndo)
+                  _miniIconButton(
+                    tooltip: 'Undo edit',
+                    icon: LucideIcons.undo_2,
+                    onPressed: () => _undoEdit(index),
+                  ),
               ],
             ),
           ),
@@ -282,89 +490,211 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
     );
   }
 
-  Widget _actions(int index, {required bool editing}) {
-    final item = _items[index];
-    if (item.isDeleted) {
-      return IconButton(
-        tooltip: 'Undo',
-        icon: const Icon(LucideIcons.undo_2, size: 20),
-        color: kMuted,
-        onPressed: () => setState(() => item.isDeleted = false),
-      );
-    }
-    if (editing) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          IconButton(
-            tooltip: 'Save',
-            icon: const Icon(LucideIcons.check, size: 20),
-            color: kAccent,
-            onPressed: () => _commitEdit(index),
-          ),
-          IconButton(
-            tooltip: 'Cancel',
-            icon: const Icon(LucideIcons.x, size: 20),
-            color: kMuted,
-            onPressed: () => _cancelEdit(index),
-          ),
-        ],
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        if (_undoNames[index] != null)
-          IconButton(
-            tooltip: 'Undo edit',
-            icon: const Icon(LucideIcons.undo_2, size: 20),
-            color: kMuted,
-            onPressed: () => _undoEdit(index),
-          ),
-        IconButton(
-          tooltip: 'Remove',
-          icon: const Icon(LucideIcons.trash, size: 20),
-          color: kMuted,
-          onPressed: () => _removeItem(index),
-        ),
-      ],
+  /// Small, tap-friendly icon button used inside the compact grid cards.
+  Widget _miniIconButton({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onPressed,
+    Color color = kMuted,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon, size: 18),
+      color: color,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(
+        width: _kMiniActionWidth,
+        height: _kMiniActionWidth,
+      ),
+      onPressed: onPressed,
     );
   }
 
   Widget _addItemTile() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: Colors.transparent,
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(kRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         borderRadius: BorderRadius.circular(kRadius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(kRadius),
-          onTap: _addItem,
-          child: CustomPaint(
-            painter: DashedRoundedBorderPainter(),
-            child: const SizedBox(
+        onTap: _addItem,
+        child: CustomPaint(
+          painter: DashedRoundedBorderPainter(),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: SizedBox(
               height: 52,
-              child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(LucideIcons.plus, size: 20, color: kAccent),
-                    SizedBox(width: 6),
-                    Text(
-                      'Add item',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: kAccent,
-                      ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(LucideIcons.plus, size: 20, color: kAccent),
+                  SizedBox(width: 6),
+                  Text(
+                    'Add item',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: kAccent,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A card that follows a left-to-right drag and toggles when the drag passes a
+/// threshold. The card always springs back into place; it is never dismissed,
+/// so the same gesture brings a deselected card back.
+class _SwipeToToggle extends StatefulWidget {
+  const _SwipeToToggle({
+    required this.child,
+    required this.hintIcon,
+    required this.hintColor,
+    required this.hintBackground,
+    required this.onToggle,
+    this.onTap,
+    this.enabled = true,
+    this.overlayInset = EdgeInsets.zero,
+  });
+
+  final Widget child;
+
+  /// Icon and colors revealed under the card while it is swiped.
+  final IconData hintIcon;
+  final Color hintColor;
+  final Color hintBackground;
+
+  /// Called once per swipe that crosses the trigger, in either direction of
+  /// state (selected to deselected and back).
+  final VoidCallback onToggle;
+
+  final VoidCallback? onTap;
+
+  /// When false, the card passes pointer events straight through to its text
+  /// field instead of being swipeable.
+  final bool enabled;
+
+  /// Space at the card's edge that keeps small actions clickable above the
+  /// swipe surface.
+  final EdgeInsets overlayInset;
+
+  @override
+  State<_SwipeToToggle> createState() => _SwipeToToggleState();
+}
+
+class _SwipeToToggleState extends State<_SwipeToToggle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _settle;
+  Animation<double>? _returning;
+  double _offset = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    )..addListener(_followSettle);
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  void _followSettle() {
+    final Animation<double>? returning = _returning;
+    if (!mounted || returning == null) return;
+    setState(() => _offset = returning.value);
+  }
+
+  double get _cardWidth => context.size?.width ?? 0;
+
+  void _onDragStart(DragStartDetails details) {
+    _settle.stop();
+    _returning = null;
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    final double width = _cardWidth;
+    if (width == 0) return;
+    setState(() {
+      // Only rightward travel counts: the user swipes the card towards the
+      // side the hint appears on.
+      _offset = (_offset + details.delta.dx).clamp(0.0, width * _kSwipeMax);
+    });
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    final double width = _cardWidth;
+    final bool flicked = (details.primaryVelocity ?? 0) > 700;
+    final bool draggedFar = _offset >= width * _kSwipeTrigger;
+    if (flicked || draggedFar) {
+      HapticFeedback.selectionClick();
+      widget.onToggle();
+    }
+    _returning = Tween<double>(
+      begin: _offset,
+      end: 0,
+    ).animate(CurvedAnimation(parent: _settle, curve: Curves.easeOutCubic));
+    _settle
+      ..reset()
+      ..forward();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keep the sliding card inside its own bounds so it cannot overlap the
+    // neighbouring card.
+    return ClipRect(
+      child: Stack(
+        children: <Widget>[
+          // Sits under the card and is only revealed by the swipe.
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.hintBackground,
+                borderRadius: BorderRadius.circular(kRadius),
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Icon(
+                    widget.hintIcon,
+                    size: 18,
+                    color: widget.hintColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Transform.translate(offset: Offset(_offset, 0), child: widget.child),
+          // Covers the text field while idle so a swipe anywhere on the card is
+          // unambiguous; tapping it starts an edit instead.
+          if (widget.enabled)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: widget.overlayInset.right,
+              bottom: 0,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTap,
+                onHorizontalDragStart: _onDragStart,
+                onHorizontalDragUpdate: _onDragUpdate,
+                onHorizontalDragEnd: _onDragEnd,
+                child: const SizedBox.expand(),
+              ),
+            ),
+        ],
       ),
     );
   }

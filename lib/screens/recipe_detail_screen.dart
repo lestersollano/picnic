@@ -3,6 +3,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/recipe.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/flat_app_bar.dart';
 import '../widgets/food_placeholder.dart';
 
@@ -12,79 +13,85 @@ class RecipeDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBg,
-      appBar: flatAppBar(),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-          children: <Widget>[
-            Text(
-              recipe.title,
-              style: const TextStyle(
-                fontSize: 28,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-                color: kInk,
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: flatAppBar(),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+            children: <Widget>[
+              Text(
+                recipe.title,
+                style: const TextStyle(
+                  fontSize: 28,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: kInk,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${recipe.cookTimeMinutes} min  ·  ${recipe.difficulty}  ·  '
-              '${recipe.servings} serving${recipe.servings == 1 ? '' : 's'}',
-              style: const TextStyle(fontSize: 13, color: kMuted),
-            ),
-            const SizedBox(height: 16),
-            const FoodPlaceholder(height: 150, radius: 16),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: kCream,
-                borderRadius: BorderRadius.circular(kRadius),
-                border: Border.all(color: kCreamLine),
+              const SizedBox(height: 8),
+              Text(
+                '${recipe.cookTimeMinutes} min  ·  ${recipe.difficulty}  ·  '
+                '${recipe.servings} serving${recipe.servings == 1 ? '' : 's'}',
+                style: const TextStyle(fontSize: 13, color: kMuted),
               ),
-              child: Row(
-                children: <Widget>[
-                  _stat('${recipe.calories}', 'kcal', color: kAlert),
-                  _stat('${recipe.proteinG}g', 'protein', color: kAccentDeep),
-                  _stat('${recipe.fatG}g', 'fat', color: kInk),
-                ],
+              const SizedBox(height: 16),
+              const FoodPlaceholder(height: 150, radius: 16),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: kCream,
+                  borderRadius: BorderRadius.circular(kRadius),
+                  border: Border.all(color: kCreamLine),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    _stat('${recipe.calories}', 'kcal', color: kAlert),
+                    _stat('${recipe.proteinG}g', 'protein', color: kAccentDeep),
+                    _stat('${recipe.fatG}g', 'fat', color: kInk),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              recipe.shortDescription,
-              style: const TextStyle(fontSize: 15, height: 1.45, color: kMuted),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Ingredients',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: kInk,
+              const SizedBox(height: 16),
+              Text(
+                recipe.shortDescription,
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.45,
+                  color: kMuted,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            ...recipe.ingredientsUsed.map((n) => _ingredient(n, have: true)),
-            ...recipe.ingredientsMissing.map(
-              (n) => _ingredient(n, have: false),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Steps',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: kInk,
+              const SizedBox(height: 24),
+              const Text(
+                'Ingredients',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: kInk,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            for (int i = 0; i < recipe.steps.length; i++)
-              _step(context, i, recipe.steps[i]),
-          ],
+              const SizedBox(height: 8),
+              ...recipe.ingredientsUsed.map((n) => _ingredient(n, have: true)),
+              ...recipe.ingredientsMissing.map(
+                (n) => _ingredient(n, have: false),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Steps',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: kInk,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (int i = 0; i < recipe.steps.length; i++)
+                _step(context, i, recipe.steps[i]),
+            ],
+          ),
         ),
       ),
     );

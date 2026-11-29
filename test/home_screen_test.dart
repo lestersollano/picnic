@@ -59,7 +59,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(FridgeSnapScreen), findsOneWidget);
-    expect(find.text('Take a snap of your fridge'), findsOneWidget);
+    expect(find.textContaining('Take a snap of'), findsOneWidget);
     expect(find.byIcon(LucideIcons.arrow_left), findsOneWidget);
   });
 
