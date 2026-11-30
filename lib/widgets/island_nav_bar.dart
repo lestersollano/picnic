@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
+/// Bottom padding page content needs so it can scroll clear of the nav island.
+const double bottomContentInset = 112;
+
 /// One destination in an [IslandNavBar].
 class IslandNavItem {
   const IslandNavItem({required this.icon, required this.label});
@@ -30,7 +33,6 @@ class IslandNavBar extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   static const Duration _animationDuration = Duration(milliseconds: 220);
-  static const double _itemSize = 56;
 
   @override
   Widget build(BuildContext context) {
@@ -56,9 +58,8 @@ class IslandNavBar extends StatelessWidget {
         ],
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          for (int i = 0; i < items.length; i++) _buildItem(i),
+          for (int i = 0; i < items.length; i++) Expanded(child: _buildItem(i)),
         ],
       ),
     );
@@ -83,7 +84,6 @@ class IslandNavBar extends StatelessWidget {
             child: AnimatedContainer(
               duration: _animationDuration,
               curve: Curves.easeOutCubic,
-              width: _itemSize,
               height: 52,
               decoration: BoxDecoration(
                 color: selected ? kAccentWash : Colors.transparent,

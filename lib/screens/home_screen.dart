@@ -3,7 +3,9 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/app_nav_items.dart';
 import '../widgets/island_nav_bar.dart';
+import 'account_screen.dart';
 import 'fridge_snap_screen.dart';
 
 /// The app's home page: a Threads-style community feed of fridge-to-table
@@ -23,13 +25,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const List<IslandNavItem> _navItems = <IslandNavItem>[
-    IslandNavItem(icon: LucideIcons.house, label: 'Home'),
-    IslandNavItem(icon: LucideIcons.refrigerator, label: 'Fridge'),
-    IslandNavItem(icon: LucideIcons.book_open, label: 'Recipes'),
-    IslandNavItem(icon: LucideIcons.user, label: 'Profile'),
-  ];
-
   /// Mock feed content. Photos are Unsplash placeholders; real posts would
   /// come from a backend later.
   final List<_Post> _posts = <_Post>[
@@ -44,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       photoAspect: 4 / 3,
       likes: 128,
+      recipeTitle: 'Lemon Garlic Chicken',
       caption:
           'Sunday market haul: peaches, basil, and fist-sized lemons. The '
           'fridge is officially full.',
@@ -59,6 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       photoAspect: 1,
       likes: 84,
+      recipeTitle: 'Lemon Ricotta Pancakes',
       caption:
           'Lemon ricotta pancakes from the app. The secret is a pinch of '
           'salt in the batter.',
@@ -77,6 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       photoAspect: 4 / 5,
       likes: 312,
+      recipeTitle: 'Egg Fried Rice',
       caption:
           "Fridge clean-out fried rice: cabbage, three eggs, and yesterday's "
           'rice. Zero waste, all flavor.',
@@ -92,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       photoAspect: 4 / 3,
       likes: 57,
+      recipeTitle: 'Sweet Potato Curry',
       caption: 'First try at the sweet potato curry. Better than expected.',
       hoursAgo: '14h',
     ),
@@ -104,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       photoAspect: 1,
       likes: 214,
+      recipeTitle: 'Chili Crisp Grain Bowl',
       caption:
           "The one ingredient we always keep stocked: chili crisp. What's "
           'yours?',
@@ -117,6 +117,11 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const FridgeSnapScreen()));
+  }
+
+  void _openAccount() {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const AccountScreen()));
   }
 
   void _toggleLike(int index) {
@@ -182,14 +187,18 @@ class _HomeScreenState extends State<HomeScreen> {
               child: SafeArea(
                 top: false,
                 minimum: const EdgeInsets.only(bottom: 16),
-                child: Center(
-                  child: IslandNavBar(
-                    items: _navItems,
-                    currentIndex: _currentIndex,
-                    onSelected: (int index) {
-                      setState(() => _currentIndex = index);
-                    },
-                  ),
+                child: IslandNavBar(
+                  items: kAppNavItems,
+                  currentIndex: _currentIndex,
+                  onSelected: (int index) {
+                    // Profile is the only destination with its own page so
+                    // far; the rest just move the selected pill.
+                    if (index == 3) {
+                      _openAccount();
+                      return;
+                    }
+                    setState(() => _currentIndex = index);
+                  },
                 ),
               ),
             ),
@@ -671,7 +680,7 @@ class _Blob extends StatelessWidget {
   }
 }
 
-/// The like toggle and count at the bottom of a post.
+/// The like toggle, like count and the recipe the post is about.
 class _ActionBar extends StatelessWidget {
   const _ActionBar({required this.post, required this.onLike});
 
@@ -688,6 +697,28 @@ class _ActionBar extends StatelessWidget {
           active: post.liked,
           semanticLabel: post.liked ? 'Unlike post' : 'Like post',
           onTap: onLike,
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Row(
+            children: <Widget>[
+              const Icon(LucideIcons.chef_hat, size: 20, color: kAccentDeep),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  post.recipeTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1,
+                    fontWeight: FontWeight.w600,
+                    color: kInk,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -764,6 +795,7 @@ class _Post {
     required this.photoUrls,
     required this.photoAspect,
     required this.likes,
+    required this.recipeTitle,
     required this.caption,
     required this.hoursAgo,
     this.liked = false,
@@ -774,12 +806,10 @@ class _Post {
   final Color avatarTint;
   final List<String> photoUrls;
   final double photoAspect;
+  final String recipeTitle;
   final String caption;
   final String hoursAgo;
   int likes;
   bool liked;
   bool following;
 }
-
-/// Bottom padding page content needs so it can scroll clear of the nav island.
-const double bottomContentInset = 112;

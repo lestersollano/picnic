@@ -26,6 +26,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Picnic uses the camera so you can snap photos of your fridge.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Picnic uses the microphone only when recording a video with the camera.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Picnic lets you choose photos of your fridge from your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -5,7 +5,8 @@ recipe suggestions. Pick or shoot a few fridge photos, review the detected
 ingredients, and get recipes you can make now plus ones that are missing a thing
 or two.
 
-Everything runs locally on mock data: there is no backend, account, or API key.
+Everything runs locally on mock data: there is no backend or API key, and the
+account page is a local mock with no sign-in.
 
 ## The flow
 
@@ -17,6 +18,9 @@ Everything runs locally on mock data: there is no backend, account, or API key.
 3. **Your recipes** — results are split into *Ready to make* and *Missing a few
    ingredients*; open any card for the full recipe (stats, ingredients with
    what's missing highlighted, and collapsible step-by-step instructions).
+4. **Your account** — the profile icon in the island nav bar opens a mock
+   account page: identity, kitchen stats, saved recipes, dietary and unit
+   preferences, notifications, and sign out.
 
 Detection and recipe generation live in `lib/services/fridge_service.dart` and
 simulate a short network delay before returning content from
@@ -40,6 +44,7 @@ lib/
     ├── review_items_screen.dart
     ├── recipes_screen.dart
     ├── recipe_detail_screen.dart
+    ├── account_screen.dart
     └── loading/                 # one page per waiting state
         ├── fridge_scan_loading_screen.dart
         └── recipes_loading_screen.dart
@@ -65,9 +70,6 @@ gallery path works anywhere.
 
 ## Known issues
 
-- `test/widget_test.dart` is still the generated counter test and references a
-  `MyApp` class that no longer exists, so `flutter test` fails. It needs to be
-  rewritten against `FridgeApp`.
 - Recipe and ingredient results are hard-coded; the same photos always produce the
   same output.
 
