@@ -1,5 +1,11 @@
 # Render Blueprint for the Picnic Go API.
 # The Flutter app lives at the repo root, so the Go service builds from backend/.
+#
+# Secrets are never committed: variables marked `sync: false` are prompted for
+# in the Render dashboard (Environment tab) and stored only there. Every other
+# value here is non-secret and kept in git so deployments stay reproducible.
+#
+# Full variable reference: backend/README.md#environment
 services:
   - type: web
     name: picnic-api
@@ -13,6 +19,8 @@ services:
     healthCheckPath: /healthz
     autoDeployTrigger: commit
     envVars:
+      # --- Runtime -----------------------------------------------------------
+      # PORT is injected by Render; do not set it here.
       - key: APP_ENV
         value: production
       - key: CORS_ORIGINS
@@ -22,11 +30,13 @@ services:
       - key: MAX_UPLOAD_BYTES
         value: "10485760"
 
-      # Required. Paste the Neon direct connection string (with sslmode=require).
+      # --- Database (required) ----------------------------------------------
+      # Neon direct connection string, with sslmode=require. DATABASE_URL_POOLED
+      # is accepted as a fallback by config.Load() but is not needed here.
       - key: DATABASE_URL
         sync: false
 
-      # Fridge scans and AI recipe generation.
+      # --- AI: fridge scans + recipes (required for those features) ---------
       - key: DEEPSEEK_API_KEY
         sync: false
       - key: DEEPSEEK_BASE_URL
@@ -34,7 +44,10 @@ services:
       - key: DEEPSEEK_MODEL
         value: deepseek-flash
 
-      # Google Images for AI recipe photos. Optional.
+      # --- Recipe images via Google Images (optional) ------------------------
+      # Without SERPER_API_KEY the API falls back to stock dish photos.
+      # config.Load() also accepts SERPER_DEV_API_KEY as an alias, so set only
+      # one of the two.
       - key: SERPER_API_KEY
         sync: false
       - key: SERPER_BASE_URL
@@ -44,7 +57,20 @@ services:
       - key: SERPER_LANGUAGE
         value: en
 
-      # Optional: Neon S3-compatible object storage, required for uploads.
-      # Not listed here because the current backend/.env has no
-      # AWS_ENDPOINT_URL_S3 or S3_BUCKET yet. Add all six S3 variables in the
-      # Render dashboard when uploads are ready; see DEPLOY.md step 4.
+      # --- Neon S3-compatible object storage (required for image uploads) ---
+      # Without all of endpoint/bucket/keys, /healthz reports
+      # "storage": false and photo uploads return 503 storage_unavailable.
+      # The endpoint and bucket are non-secret but environment-specific: if the
+      # Neon bucket is recreated, update these two values here as well.
+      - key: AWS_ENDPOINT_URL_S3
+        value: https://br-summer-tree-birynbrm.storage.c-5.ap-southeast-1.aws.neon.tech
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: ap-southeast-1
+      - key: S3_BUCKET
+        value: uploads
+      - key: S3_PRESIGN_TTL_HOURS
+        value: "1"
