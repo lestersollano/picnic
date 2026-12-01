@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../app_scope.dart';
 import '../../models/food_item.dart';
 import '../../models/recipe.dart';
-import '../../services/fridge_service.dart';
+import '../../services/picnic_api.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/flat_app_bar.dart';
 import '../../widgets/primary_button.dart';
@@ -44,6 +45,8 @@ class _RecipesLoadingScreenState extends State<RecipesLoadingScreen> {
   );
 
   late final VideoPlayerController _video;
+  PicnicApi? _api;
+  bool _started = false;
   String? _error;
 
   @override
@@ -51,7 +54,15 @@ class _RecipesLoadingScreenState extends State<RecipesLoadingScreen> {
     super.initState();
     _video = VideoPlayerController.asset(_animationAsset);
     _startVideo();
-    _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _api = AppScope.of(context).api;
+    _load(_api!);
   }
 
   Future<void> _startVideo() async {
@@ -74,17 +85,31 @@ class _RecipesLoadingScreenState extends State<RecipesLoadingScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load(PicnicApi api) async {
     if (_error != null) setState(() => _error = null);
     try {
-      final RecipeResult result = await generateRecipes(widget.items);
+      final RecipeResult result = await api.suggestRecipes(
+        widget.items.map((FoodItem item) => item.name).toList(growable: false),
+      );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => RecipesScreen(result: result)),
+        MaterialPageRoute<void>(
+          builder: (_) => RecipesScreen(
+            result: result,
+            pantry: widget.items
+                .map((FoodItem item) => item.name)
+                .toList(growable: false),
+          ),
+        ),
       );
-    } catch (error) {
+    } on ApiException catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Unexpected error: $error');
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _error = 'Could not build recipes. Check your connection.',
+      );
     }
   }
 
@@ -134,8 +159,8 @@ class _RecipesLoadingScreenState extends State<RecipesLoadingScreen> {
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 280),
                     child: const Text(
-                      'Matching what is in your fridge against our recipe '
-                      'book so you can start cooking.',
+                      'Researching the web and creating fresh recipes around '
+                      'what is already in your fridge.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
@@ -190,7 +215,7 @@ class _RecipesLoadingScreenState extends State<RecipesLoadingScreen> {
                       const SizedBox(height: 8),
                       Text(_error!, style: _bodyStyle),
                       const SizedBox(height: 16),
-                      PrimaryButton(label: 'Retry', onTap: _load),
+                      PrimaryButton(label: 'Retry', onTap: () => _load(_api!)),
                     ],
                   ),
                 ),

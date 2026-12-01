@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
-import '../../services/fridge_service.dart';
+import '../../app_scope.dart';
+import '../../services/picnic_api.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/flat_app_bar.dart';
 import '../review_items_screen.dart';
@@ -45,13 +46,23 @@ class _FridgeScanLoadingScreenState extends State<FridgeScanLoadingScreen> {
   static const double _fallbackAspectRatio = 16 / 9;
 
   late final VideoPlayerController _video;
+  PicnicApi? _api;
+  bool _started = false;
 
   @override
   void initState() {
     super.initState();
     _video = VideoPlayerController.asset(_animationAsset);
     _startVideo();
-    _detect();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _api = AppScope.of(context).api;
+    _detect(_api!);
   }
 
   Future<void> _startVideo() async {
@@ -74,9 +85,9 @@ class _FridgeScanLoadingScreenState extends State<FridgeScanLoadingScreen> {
     super.dispose();
   }
 
-  Future<void> _detect() async {
+  Future<void> _detect(PicnicApi api) async {
     try {
-      final items = await detectFridgeItems(widget.photos);
+      final items = await api.scanFridge(widget.photos);
       if (!mounted) return;
       if (items.isEmpty) {
         Navigator.of(context).pop(const FridgeScanFailure.noItems());

@@ -4,12 +4,17 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/food_item.dart';
 import '../theme/app_theme.dart';
+import '../utils/food_emoji.dart';
 import '../widgets/app_background.dart';
+import '../widgets/app_nav_items.dart';
 import '../widgets/dashed_rounded_border_painter.dart';
 import '../widgets/flat_app_bar.dart';
+import '../widgets/island_nav_bar.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/screen_title.dart';
+import 'account_screen.dart';
 import 'loading/recipes_loading_screen.dart';
+import 'recipe_library_screen.dart';
 
 class ReviewItemsScreen extends StatefulWidget {
   const ReviewItemsScreen({super.key, required this.items});
@@ -67,59 +72,9 @@ const double _kSwipeTrigger = 0.3;
 const double _kSwipeMax = 0.5;
 
 class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
-  static final RegExp _letterPattern = RegExp(r'\p{L}', unicode: true);
+  static const int _fridgeTab = 1;
 
-  /// First keyword found in an item's name wins, so the more specific foods
-  /// are listed before the generic ones they contain.
-  static const Map<String, String> _foodEmojis = <String, String>{
-    'egg': '\u{1F95A}',
-    'milk': '\u{1F95B}',
-    'cheese': '\u{1F9C0}',
-    'butter': '\u{1F9C8}',
-    'yogurt': '\u{1F95B}',
-    'pepper': '\u{1FAD1}',
-    'onion': '\u{1F9C5}',
-    'garlic': '\u{1F9C4}',
-    'tomato': '\u{1F345}',
-    'spinach': '\u{1F96C}',
-    'lettuce': '\u{1F96C}',
-    'cabbage': '\u{1F96C}',
-    'broccoli': '\u{1F966}',
-    'mushroom': '\u{1F344}',
-    'cucumber': '\u{1F952}',
-    'carrot': '\u{1F955}',
-    'potato': '\u{1F954}',
-    'corn': '\u{1F33D}',
-    'avocado': '\u{1F951}',
-    'rice': '\u{1F35A}',
-    'pasta': '\u{1F35D}',
-    'noodle': '\u{1F35C}',
-    'bread': '\u{1F35E}',
-    'lemon': '\u{1F34B}',
-    'lime': '\u{1F34B}',
-    'orange': '\u{1F34A}',
-    'apple': '\u{1F34E}',
-    'banana': '\u{1F34C}',
-    'grape': '\u{1F347}',
-    'watermelon': '\u{1F349}',
-    'pineapple': '\u{1F34D}',
-    'mango': '\u{1F96D}',
-    'strawberry': '\u{1F353}',
-    'berry': '\u{1F353}',
-    'chicken': '\u{1F357}',
-    'beef': '\u{1F969}',
-    'steak': '\u{1F969}',
-    'pork': '\u{1F416}',
-    'bacon': '\u{1F953}',
-    'fish': '\u{1F41F}',
-    'salmon': '\u{1F41F}',
-    'shrimp': '\u{1F990}',
-    'bean': '\u{1FAD8}',
-    'tofu': '\u{1FAD8}',
-    'honey': '\u{1F36F}',
-    'chocolate': '\u{1F36B}',
-    'coffee': '\u{2615}',
-  };
+  static final RegExp _letterPattern = RegExp(r'\p{L}', unicode: true);
 
   late final List<FoodItem> _items;
 
@@ -132,6 +87,22 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
   final List<String?> _undoNames = <String?>[];
   final ScrollController _scroll = ScrollController();
   bool _disposed = false;
+
+  void _onNavSelected(int index) {
+    if (index == _fridgeTab) return;
+    final NavigatorState navigator = Navigator.of(context);
+    navigator.popUntil((Route<dynamic> route) => route.isFirst);
+    if (index == 0) return;
+    if (index == 2) {
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const RecipeLibraryScreen()),
+      );
+      return;
+    }
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+    );
+  }
 
   @override
   void initState() {
@@ -290,53 +261,68 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: flatAppBar(),
-        body: SafeArea(
-          child: Column(
-            children: <Widget>[
-              ScreenTitle(
-                title: 'Review your items',
-                sub:
-                    '$_activeCount of ${_items.length} selected. Tap a name to edit it, or swipe a card from left to right to deselect or reselect it.',
-              ),
-              Expanded(
-                // Wrap is Flutter's flex-wrap. Each card is as wide as its
-                // content, and every run is centered in the available width.
-                child: SingleChildScrollView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: _kCardGap,
-                    runSpacing: _kCardGap,
-                    children: <Widget>[
-                      for (int i = 0; i < _items.length; i++) _row(i),
-                      _addItemTile(),
-                    ],
-                  ),
+        body: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: SafeArea(
+                child: Column(
+                  children: <Widget>[
+                    ScreenTitle(
+                      title: 'Review your items',
+                      sub:
+                          '$_activeCount of ${_items.length} selected. Tap a name to edit it, or swipe a card from left to right to deselect or reselect it.',
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          20,
+                          20,
+                          bottomContentInset,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            // Wrap is Flutter's flex-wrap. Each card is as wide
+                            // as its content, and every run is centered in the
+                            // available width.
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: _kCardGap,
+                              runSpacing: _kCardGap,
+                              children: <Widget>[
+                                for (int i = 0; i < _items.length; i++) _row(i),
+                                _addItemTile(),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            // The primary action sits in the scroll content,
+                            // just below the cards, rather than pinned to the
+                            // bottom.
+                            PrimaryButton(
+                              label: 'Find recipes',
+                              onTap: _activeCount == 0 ? null : _findRecipes,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: PrimaryButton(
-                  label: 'Find recipes',
-                  onTap: _activeCount == 0 ? null : _findRecipes,
-                ),
+            ),
+            OverlayIslandNavBar(
+              bar: IslandNavBar(
+                items: kAppNavItems,
+                currentIndex: _fridgeTab,
+                onSelected: _onNavSelected,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
-  }
-
-  /// The food emoji for [name], falling back to a neutral plate for anything
-  /// that isn't mapped yet.
-  String _emojiFor(String name) {
-    final String lower = name.toLowerCase();
-    for (final MapEntry<String, String> entry in _foodEmojis.entries) {
-      if (lower.contains(entry.key)) return entry.value;
-    }
-    return '\u{1F37D}\u{FE0F}';
   }
 
   /// A fixed, non-editable emoji column inside the card. The name field stays
@@ -353,7 +339,7 @@ class _ReviewItemsScreenState extends State<ReviewItemsScreen> {
             opacity: item.isDeleted ? 0.35 : 1,
             child: ExcludeSemantics(
               child: Text(
-                _emojiFor(item.name),
+                foodEmojiFor(item.name),
                 style: const TextStyle(fontSize: 20, height: 1),
               ),
             ),

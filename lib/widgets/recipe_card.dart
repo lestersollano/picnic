@@ -3,17 +3,23 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/recipe.dart';
 import '../theme/app_theme.dart';
-import 'food_placeholder.dart';
+import 'remote_image.dart';
 
 class RecipeCard extends StatelessWidget {
   const RecipeCard({super.key, required this.recipe, required this.onTap});
+
+  /// Card width. The artwork is a square that spans the padded width, and the
+  /// card grows as tall as its content needs so long titles can wrap freely.
+  static const double width = 272;
+  static const double _padding = 12;
+
   final Recipe recipe;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 272,
+      width: width,
       child: Material(
         color: kBg,
         elevation: 6,
@@ -26,16 +32,19 @@ class RecipeCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(_padding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const FoodPlaceholder(height: 156, radius: 14),
+                // Always square: images with another aspect ratio are zoomed
+                // and cropped to fill instead of leaving letterbox gaps.
+                AspectRatio(
+                  aspectRatio: 1,
+                  child: RemoteImage(url: recipe.imageUrl, radius: 14),
+                ),
                 const SizedBox(height: 12),
                 Text(
                   recipe.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -94,16 +103,14 @@ class RecipeCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 8),
-                Expanded(
-                  child: Text(
-                    recipe.shortDescription,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: kMuted,
-                    ),
+                Text(
+                  recipe.shortDescription,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: kMuted,
                   ),
                 ),
               ],

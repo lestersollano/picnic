@@ -1,25 +1,37 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_lucide/flutter_lucide.dart';
+import 'dart:typed_data';
 
-import '../data/fake_recipes.dart';
-import '../models/recipe.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../app_scope.dart';
+import '../models/app_user.dart';
+import '../models/feed_post.dart';
+import '../models/post_report.dart';
+import '../services/auth_controller.dart';
+import '../services/picnic_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_nav_items.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/flat_app_bar.dart';
+import '../widgets/image_reveal.dart';
 import '../widgets/island_nav_bar.dart';
+import '../widgets/post_tile.dart';
+import '../widgets/primary_button.dart';
 import '../widgets/screen_title.dart';
+import '../widgets/user_avatar.dart';
+import 'pantry_screen.dart';
 import 'fridge_snap_screen.dart';
+import 'onboarding_screen.dart';
 import 'recipe_detail_screen.dart';
-import 'recipes_screen.dart';
+import 'recipe_library_screen.dart';
+import 'reports_screen.dart';
+import 'roles_screen.dart';
 
-/// Mock profile page reached from the Profile tab of the island nav bar.
-///
-/// Everything here is local demo data: the identity, kitchen stats, dietary
-/// preferences and sign-out action do not touch a backend. The page keeps the
-/// island nav bar visible with Profile selected, so Home pops back to the feed
-/// and the other two tabs open their existing screens.
+/// Signed-in profile. Only fields backed by 001.sql are shown: display name,
+/// username, email and avatar. Preferences, saved recipes and social counts
+/// have no backend tables, so they are intentionally absent.
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
 
@@ -28,43 +40,291 @@ class AccountScreen extends StatefulWidget {
 }
 
 class _AccountScreenState extends State<AccountScreen> {
-  /// The Profile destination in [kAppNavItems].
   static const int _profileTab = 3;
 
-  static const List<String> _diets = <String>[
-    'Everything',
-    'Vegetarian',
-    'Vegan',
-    'Gluten-free',
-    'Pescatarian',
-  ];
-  static const List<String> _unitOptions = <String>['Metric', 'Imperial'];
-  static final List<Recipe> _savedRecipes = fakeCanMakeNow
-      .take(3)
-      .toList(growable: false);
+  bool _started = false;
+  int? _pendingReports;
+  String? _pendingReportsError;
 
-  String _name = 'Maya Alvarez';
-  String _handle = '@maya_cooks';
-  String _diet = 'Vegetarian';
-  String _units = 'Metric';
-  bool _notificationsOn = true;
+  final List<FeedPost> _myPosts = <FeedPost>[];
+  bool _postsLoading = true;
+  String? _postsError;
 
-  /// Two-letter monogram used instead of a profile photo.
-  String get _initials {
-    final List<String> parts = _name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((String part) => part.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return '?';
-    return parts
-        .take(2)
-        .map((String part) => part.substring(0, 1).toUpperCase())
-        .join();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final AppScope scope = AppScope.of(context);
+    final AppUser? user = scope.auth.user;
+    if (user == null) return;
+    _loadMyPosts(scope.api, user.username);
+    if (user.role == 'admin') {
+      _loadPendingReports(scope.api);
+    }
+  }
+
+  Future<void> _loadPendingReports(PicnicApi api) async {
+    try {
+      final List<PostReport> reports = await api.fetchReports(
+        status: 'pending',
+      );
+      if (!mounted) return;
+      setState(() {
+        _pendingReports = reports.length;
+        _pendingReportsError = null;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _pendingReportsError = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _pendingReportsError = 'Could not check pending reports.');
+    }
+  }
+
+  Future<void> _loadMyPosts(
+    PicnicApi api,
+    String username, {
+    bool silent = false,
+  }) async {
+    if (!silent) {
+      setState(() {
+        _postsLoading = true;
+        _postsError = null;
+      });
+    }
+    try {
+      final List<FeedPost> posts = await api.fetchUserPosts(username);
+      if (!mounted) return;
+      setState(() {
+        _myPosts
+          ..clear()
+          ..addAll(posts);
+        _postsLoading = false;
+        _postsError = null;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _postsLoading = false;
+        _postsError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _postsLoading = false;
+        _postsError = 'Could not load your posts. Check your connection.';
+      });
+    }
+  }
+
+  Future<void> _refresh(PicnicApi api, AppUser user) async {
+    await Future.wait(<Future<void>>[
+      _loadMyPosts(api, user.username, silent: true),
+      if (user.role == 'admin') _loadPendingReports(api),
+    ]);
+  }
+
+  Future<void> _toggleLike(FeedPost post) async {
+    final PicnicApi api = AppScope.of(context).api;
+    final int index = _myPosts.indexWhere((FeedPost p) => p.id == post.id);
+    if (index < 0) return;
+    final FeedPost original = _myPosts[index];
+    final bool nextLiked = !original.likedByMe;
+    setState(() {
+      _myPosts[index] = original.copyWith(
+        likedByMe: nextLiked,
+        likeCount: original.likeCount + (nextLiked ? 1 : -1),
+      );
+    });
+    try {
+      final LikeState state = await api.setLike(original.id, liked: nextLiked);
+      if (!mounted) return;
+      final int current = _myPosts.indexWhere(
+        (FeedPost p) => p.id == original.id,
+      );
+      if (current == -1) return;
+      setState(() {
+        _myPosts[current] = _myPosts[current].copyWith(
+          likedByMe: state.liked,
+          likeCount: state.likeCount,
+        );
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final int current = _myPosts.indexWhere(
+        (FeedPost p) => p.id == original.id,
+      );
+      if (current != -1) setState(() => _myPosts[current] = original);
+      _snack(
+        error is ApiException ? error.message : 'Could not update that like.',
+      );
+    }
+  }
+
+  Future<void> _deletePost(FeedPost post) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Delete post?'),
+        content: const Text(
+          'This removes the post and its photos for everyone.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete', style: TextStyle(color: kAlert)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final PicnicApi api = AppScope.of(context).api;
+    try {
+      await api.deletePost(post.id);
+      if (!mounted) return;
+      setState(() => _myPosts.removeWhere((FeedPost p) => p.id == post.id));
+    } catch (error) {
+      if (mounted) {
+        _snack(
+          error is ApiException ? error.message : 'Could not delete that post.',
+        );
+      }
+    }
+  }
+
+  void _openRecipe(FeedPost post) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RecipeDetailScreen.fromId(recipeId: post.recipe.id),
+      ),
+    );
+  }
+
+  Future<void> _openReports(PicnicApi api) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const ReportsScreen()));
+    if (!mounted) return;
+    _loadPendingReports(api);
+  }
+
+  Future<void> _openRoles() async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const RolesScreen()));
+  }
+
+  String get _pendingReportsCaption {
+    final int? count = _pendingReports;
+    if (count == null) {
+      return _pendingReportsError == null
+          ? 'Checking pending reports…'
+          : 'Pending report count unavailable';
+    }
+    if (count == 0) return '0 pending reports awaiting review';
+    if (count == 1) return '1 pending report awaiting review';
+    return '$count pending reports awaiting review';
+  }
+
+  Future<void> _editProfile(AuthController auth, AppUser user) async {
+    final PicnicApi api = AppScope.of(context).api;
+    final _ProfileDraft? draft = await showModalBottomSheet<_ProfileDraft>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBg,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _EditProfileSheet(
+        api: api,
+        name: user.displayName,
+        username: user.username,
+        avatarUrl: user.avatarUrl,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await auth.updateProfile(
+        displayName: draft.name,
+        username: draft.username,
+        avatarUrl: draft.avatarKey,
+        clearAvatar: draft.removeAvatar,
+      );
+      if (!mounted) return;
+      setState(() {});
+      final AppUser? updated = auth.user;
+      if (updated != null) {
+        _loadMyPosts(api, updated.username, silent: true);
+      }
+    } on ApiException catch (error) {
+      if (mounted) _snack(error.message);
+    } catch (_) {
+      if (mounted) _snack('Could not update your profile.');
+    }
+  }
+
+  Future<void> _confirmSignOut(AuthController auth) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Sign out?'),
+          content: const Text(
+            'You will need to sign in again to scan or post.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Sign out', style: TextStyle(color: kAlert)),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    await auth.logout();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
+  }
+
+  void _onNavSelected(int index) {
+    if (index == _profileTab) return;
+    if (index == 0) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (index == 1) {
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const PantryScreen()));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const RecipeLibraryScreen()),
+    );
+  }
+
+  void _snack(String message) {
+    showAppToast(context, message);
   }
 
   @override
   Widget build(BuildContext context) {
+    final AppScope scope = AppScope.of(context);
+    final AuthController auth = scope.auth;
+    final PicnicApi api = scope.api;
+    final AppUser? user = auth.user;
+    if (user == null) {
+      return const SizedBox.shrink();
+    }
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -73,94 +333,53 @@ class _AccountScreenState extends State<AccountScreen> {
           children: <Widget>[
             Positioned.fill(
               child: SafeArea(
-                child: SingleChildScrollView(
-                  // Keep the last row clear of the floating nav island.
-                  padding: const EdgeInsets.only(
-                    bottom: bottomContentInset + 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const ScreenTitle(
-                        title: 'Account',
-                        sub: 'Your kitchen, your rules.',
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                        child: _profileCard(),
-                      ),
-                      _sectionHeader('Your kitchen', trailing: 'This month'),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _kitchenCard(),
-                      ),
-                      _sectionHeader(
-                        'Saved recipes',
-                        trailing: 'See all',
-                        onTap: _openRecipeLibrary,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _savedRecipesCard(),
-                      ),
-                      _sectionHeader('Preferences'),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _preferencesCard(),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _confirmSignOut,
-                            icon: const Icon(LucideIcons.log_out, size: 18),
-                            label: const Text('Sign out'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: kAlert,
-                              backgroundColor: kBg,
-                              side: const BorderSide(color: kLine),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(kRadius),
-                              ),
-                              textStyle: const TextStyle(
-                                fontFamily: 'Nunito',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                child: RefreshIndicator(
+                  onRefresh: () => _refresh(api, user),
+                  color: kAccent,
+                  backgroundColor: kBg,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(
+                      bottom: bottomContentInset + 20,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const ScreenTitle(
+                          title: 'Account',
+                          sub: 'Your kitchen, your rules.',
                         ),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(20, 20, 20, 0),
-                        child: Center(
-                          child: Text(
-                            'Picnic 1.0.0 · Made for small kitchens',
-                            style: TextStyle(fontSize: 11.5, color: kMuted),
-                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                          child: _profileCard(auth, user),
                         ),
-                      ),
-                    ],
+                        if (user.role == 'admin')
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: _reportsButton(api),
+                          ),
+                        if (user.role == 'admin')
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                            child: _rolesButton(),
+                          ),
+                        _sectionHeader('Your Picnic'),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: _linksCard(),
+                        ),
+                        _myPostsSection(api, user),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-
-            // Floats above the content, last in the stack, with Profile lit.
-            Positioned(
-              left: 24,
-              right: 24,
-              bottom: 0,
-              child: SafeArea(
-                top: false,
-                minimum: const EdgeInsets.only(bottom: 16),
-                child: IslandNavBar(
-                  items: kAppNavItems,
-                  currentIndex: _profileTab,
-                  onSelected: _onNavSelected,
-                ),
+            OverlayIslandNavBar(
+              bar: IslandNavBar(
+                items: kAppNavItems,
+                currentIndex: _profileTab,
+                onSelected: _onNavSelected,
               ),
             ),
           ],
@@ -169,11 +388,228 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Sections
-  // ---------------------------------------------------------------------------
+  Widget _myPostsSection(PicnicApi api, AppUser user) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[_sectionHeader('Your posts'), _postsBody(api, user)],
+    );
+  }
 
-  Widget _profileCard() {
+  Widget _postsBody(PicnicApi api, AppUser user) {
+    if (_postsLoading && _myPosts.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2.4),
+          ),
+        ),
+      );
+    }
+    if (_postsError != null && _myPosts.isEmpty) {
+      return _postsErrorState(api, user);
+    }
+    if (_myPosts.isEmpty) {
+      return _emptyPostsState();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int i = 0; i < _myPosts.length; i++) ...<Widget>[
+          if (i > 0) const Divider(height: 1, thickness: 1, color: kLine),
+          PostTile(
+            post: _myPosts[i],
+            onLike: () => _toggleLike(_myPosts[i]),
+            onRecipeTap: () => _openRecipe(_myPosts[i]),
+            onDelete: () => _deletePost(_myPosts[i]),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _postsErrorState(PicnicApi api, AppUser user) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Column(
+        children: <Widget>[
+          const Icon(LucideIcons.wifi_off, size: 30, color: kMuted),
+          const SizedBox(height: 10),
+          Text(
+            _postsError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13.5, height: 1.45, color: kMuted),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: () => _loadMyPosts(api, user.username),
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyPostsState() {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
+      child: Column(
+        children: <Widget>[
+          Icon(LucideIcons.utensils, size: 34, color: kAccentSky),
+          SizedBox(height: 10),
+          Text(
+            'No posts yet',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: kInk,
+            ),
+          ),
+          SizedBox(height: 5),
+          Text(
+            'Share something you cooked and it will show up here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.5, height: 1.45, color: kMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportsButton(PicnicApi api) {
+    final bool hasPending = (_pendingReports ?? 0) > 0;
+    return _adminActionButton(
+      icon: LucideIcons.flag,
+      title: 'Reports',
+      subtitle: _pendingReportsCaption,
+      iconBackground: hasPending ? kSunSoft : kAccentWash,
+      iconColor: hasPending ? kInk : kAccentDeep,
+      subtitleColor: hasPending ? kAlert : kMuted,
+      subtitleWeight: hasPending ? FontWeight.w600 : FontWeight.w400,
+      onTap: () => _openReports(api),
+    );
+  }
+
+  Widget _rolesButton() {
+    return _adminActionButton(
+      icon: LucideIcons.users,
+      title: 'Roles',
+      subtitle: 'Promote people or remove admin access',
+      onTap: _openRoles,
+    );
+  }
+
+  Widget _adminActionButton({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    Color iconBackground = kAccentWash,
+    Color iconColor = kAccentDeep,
+    Color subtitleColor = kMuted,
+    FontWeight subtitleWeight = FontWeight.w400,
+  }) {
+    return Material(
+      color: kBg,
+      elevation: 2,
+      shadowColor: kAccent.withValues(alpha: 0.16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kRadiusLg),
+        side: const BorderSide(color: kLine),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 19, color: iconColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: kInk,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: subtitleWeight,
+                        color: subtitleColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(LucideIcons.chevron_right, size: 18, color: kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Compact filled action used inside the profile card. The label is allowed
+  /// to shrink rather than overflow when two actions share the card width.
+  Widget _profileActionButton({
+    required IconData icon,
+    required String label,
+    required Color foreground,
+    required Color background,
+    required VoidCallback onPressed,
+  }) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: foreground,
+        backgroundColor: background,
+        side: BorderSide.none,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontFamily: 'Nunito',
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 17),
+            const SizedBox(width: 7),
+            Text(label, maxLines: 1),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _profileCard(AuthController auth, AppUser user) {
     return Material(
       color: kBg,
       elevation: 3,
@@ -190,14 +626,19 @@ class _AccountScreenState extends State<AccountScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                _ProfileAvatar(initials: _initials),
+                UserAvatar(
+                  initials: user.initials,
+                  avatarUrl: user.avatarUrl,
+                  size: 74,
+                  tint: kBlushWash,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        _name,
+                        user.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -210,7 +651,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        _handle,
+                        user.handle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -220,16 +661,19 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ),
                       const SizedBox(height: 5),
-                      const Row(
+                      Row(
                         children: <Widget>[
-                          Icon(LucideIcons.map_pin, size: 13, color: kMuted),
-                          SizedBox(width: 4),
+                          const Icon(LucideIcons.mail, size: 13, color: kMuted),
+                          const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              'Manila, Philippines',
+                              user.email,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: kMuted),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: kMuted,
+                              ),
                             ),
                           ),
                         ],
@@ -237,161 +681,59 @@ class _AccountScreenState extends State<AccountScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Share profile',
-                  onPressed: _shareProfile,
-                  icon: const Icon(LucideIcons.share_2, size: 19),
-                  style: IconButton.styleFrom(
-                    foregroundColor: kAccentDeep,
-                    backgroundColor: kAccentWash,
-                    shape: const CircleBorder(),
-                    padding: const EdgeInsets.all(10),
-                    minimumSize: const Size(40, 40),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                if (user.role == 'admin')
+                  Container(
+                    margin: const EdgeInsets.only(left: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kAccentWash,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Admin',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: kAccentDeep,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: _profileActionButton(
+                    icon: LucideIcons.pencil,
+                    label: 'Edit profile',
+                    foreground: kAccentDeep,
+                    background: kAccentWash,
+                    onPressed: () => _editProfile(auth, user),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _profileActionButton(
+                    icon: LucideIcons.log_out,
+                    label: 'Sign out',
+                    foreground: kAlert,
+                    background: kAlertBg,
+                    onPressed: () => _confirmSignOut(auth),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Cooking through my fridge one lemon at a time. Big fan of '
-              'leftovers, small fan of food waste.',
-              style: TextStyle(fontSize: 13.5, height: 1.45, color: kMuted),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: kCream,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kCreamLine),
-              ),
-              child: const Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _Stat(value: '24', label: 'Posts'),
-                  ),
-                  _StatDivider(),
-                  Expanded(
-                    child: _Stat(value: '1.2k', label: 'Followers'),
-                  ),
-                  _StatDivider(),
-                  Expanded(
-                    child: _Stat(value: '312', label: 'Following'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _editProfile,
-                icon: const Icon(LucideIcons.pencil, size: 17),
-                label: const Text('Edit profile'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: kAccentDeep,
-                  backgroundColor: kAccentWash,
-                  side: BorderSide.none,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  textStyle: const TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _kitchenCard() {
-    return Material(
-      color: kBg,
-      elevation: 1,
-      shadowColor: kAccent.withValues(alpha: 0.14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadiusLg),
-        side: const BorderSide(color: kLine),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
-        child: Row(
-          children: const <Widget>[
-            Expanded(
-              child: _KitchenStat(
-                icon: LucideIcons.refrigerator,
-                value: '12',
-                label: 'Fridge scans',
-                background: kAccentWash,
-                foreground: kAccentDeep,
-              ),
-            ),
-            _StatDivider(height: 34),
-            Expanded(
-              child: _KitchenStat(
-                icon: LucideIcons.bookmark,
-                value: '8',
-                label: 'Recipes saved',
-                background: kCream,
-                foreground: kInk,
-              ),
-            ),
-            _StatDivider(height: 34),
-            Expanded(
-              child: _KitchenStat(
-                icon: LucideIcons.chef_hat,
-                value: '23',
-                label: 'Meals cooked',
-                background: kBlushWash,
-                foreground: kAlert,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _savedRecipesCard() {
-    return Material(
-      color: kBg,
-      elevation: 1,
-      shadowColor: kAccent.withValues(alpha: 0.14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadiusLg),
-        side: const BorderSide(color: kLine),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: <Widget>[
-          for (int i = 0; i < _savedRecipes.length; i++) ...<Widget>[
-            if (i > 0)
-              const Divider(
-                height: 1,
-                thickness: 1,
-                indent: 70,
-                endIndent: 14,
-                color: kLine,
-              ),
-            _SavedRecipeRow(
-              recipe: _savedRecipes[i],
-              onTap: () => _openRecipe(_savedRecipes[i]),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _preferencesCard() {
+  Widget _linksCard() {
     return Material(
       color: kBg,
       elevation: 1,
@@ -404,28 +746,46 @@ class _AccountScreenState extends State<AccountScreen> {
       child: Column(
         children: <Widget>[
           _SettingRow(
-            icon: LucideIcons.utensils,
-            label: 'Dietary preferences',
-            trailing: _RowValue(_diet),
-            onTap: _pickDiet,
+            icon: LucideIcons.book_open,
+            label: 'Recipe library',
+            subtitle: 'Browse everything you can cook',
+            trailing: const Icon(
+              LucideIcons.chevron_right,
+              size: 18,
+              color: kMuted,
+            ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const RecipeLibraryScreen(),
+              ),
+            ),
           ),
           const Divider(height: 1, thickness: 1, indent: 66, color: kLine),
           _SettingRow(
-            icon: LucideIcons.ruler,
-            label: 'Measurement units',
-            trailing: _RowValue(_units),
-            onTap: _pickUnits,
+            icon: LucideIcons.refrigerator,
+            label: 'Scan your fridge',
+            subtitle: 'Turn photos into ingredient ideas',
+            trailing: const Icon(
+              LucideIcons.chevron_right,
+              size: 18,
+              color: kMuted,
+            ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const FridgeSnapScreen()),
+            ),
           ),
           const Divider(height: 1, thickness: 1, indent: 66, color: kLine),
           _SettingRow(
-            icon: LucideIcons.bell,
-            label: 'Notifications',
-            subtitle: 'New recipes and fridge reminders',
-            trailing: Switch(
-              value: _notificationsOn,
-              onChanged: (bool value) {
-                setState(() => _notificationsOn = value);
-              },
+            icon: LucideIcons.sparkles,
+            label: 'How Picnic works',
+            subtitle: 'A little welcome tour, any time',
+            trailing: const Icon(
+              LucideIcons.chevron_right,
+              size: 18,
+              color: kMuted,
+            ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const OnboardingScreen()),
             ),
           ),
         ],
@@ -433,7 +793,7 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Widget _sectionHeader(String title, {String? trailing, VoidCallback? onTap}) {
+  Widget _sectionHeader(String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
       child: Row(
@@ -447,424 +807,21 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.2,
-                color: kInk,
-              ),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              color: kInk,
             ),
           ),
-          if (trailing != null)
-            if (onTap == null)
-              Text(
-                trailing,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: kMuted,
-                ),
-              )
-            else
-              TextButton(
-                onPressed: onTap,
-                style: TextButton.styleFrom(
-                  foregroundColor: kAccent,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  trailing,
-                  style: const TextStyle(
-                    fontFamily: 'Nunito',
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
         ],
       ),
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Actions
-  // ---------------------------------------------------------------------------
-
-  void _onNavSelected(int index) {
-    if (index == _profileTab) return;
-    if (index == 0) {
-      // Account is pushed on top of the feed, so Home simply goes back.
-      Navigator.of(context).maybePop();
-      return;
-    }
-    if (index == 1) {
-      _push(const FridgeSnapScreen());
-      return;
-    }
-    _openRecipeLibrary();
-  }
-
-  void _push(Widget page) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-  }
-
-  void _openRecipeLibrary() {
-    _push(
-      RecipesScreen(
-        result: const RecipeResult(
-          canMakeNow: fakeCanMakeNow,
-          needToBuy: fakeNeedToBuy,
-        ),
-      ),
-    );
-  }
-
-  void _openRecipe(Recipe recipe) {
-    _push(RecipeDetailScreen(recipe: recipe));
-  }
-
-  Future<void> _editProfile() async {
-    final (String, String)? draft = await showDialog<(String, String)>(
-      context: context,
-      builder: (_) => _EditProfileDialog(name: _name, handle: _handle),
-    );
-    if (draft == null || !mounted) return;
-    setState(() {
-      _name = draft.$1;
-      _handle = draft.$2;
-    });
-  }
-
-  Future<void> _shareProfile() async {
-    final String url = 'https://picnic.app/${_handle.replaceFirst('@', '')}';
-    await Clipboard.setData(ClipboardData(text: url));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Profile link copied.')));
-  }
-
-  Future<void> _pickDiet() async {
-    final String? picked = await _showChoices<String>(
-      title: 'Dietary preferences',
-      options: _diets,
-      selected: _diet,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _diet = picked);
-  }
-
-  Future<void> _pickUnits() async {
-    final String? picked = await _showChoices<String>(
-      title: 'Measurement units',
-      options: _unitOptions,
-      selected: _units,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _units = picked);
-  }
-
-  Future<T?> _showChoices<T>({
-    required String title,
-    required List<T> options,
-    required T selected,
-  }) {
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: kBg,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (BuildContext context) {
-        return SafeArea(
-          top: false,
-          // Five diet options plus the title do not fit in the default sheet
-          // height on shorter phones, so let the list scroll if it has to.
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                      color: kInk,
-                    ),
-                  ),
-                ),
-                for (final T option in options)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                    title: Text(
-                      option.toString(),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: kInk,
-                      ),
-                    ),
-                    trailing: option == selected
-                        ? const Icon(
-                            LucideIcons.check,
-                            size: 20,
-                            color: kAccent,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(context).pop(option),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _confirmSignOut() async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Sign out?'),
-          content: const Text(
-            'Your saved recipes and kitchen stats stay on this device.',
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Sign out', style: TextStyle(color: kAlert)),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true || !mounted) return;
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    Navigator.of(context).pop();
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Signed out. See you at the next picnic.')),
-    );
-  }
 }
 
-// -----------------------------------------------------------------------------
-// Building blocks
-// -----------------------------------------------------------------------------
-
-/// Monogram avatar with a soft three-color ring from the app palette.
-class _ProfileAvatar extends StatelessWidget {
-  const _ProfileAvatar({required this.initials});
-
-  final String initials;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 74,
-      height: 74,
-      padding: const EdgeInsets.all(3),
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[kAccentLight, kBlush, kSunSoft],
-        ),
-      ),
-      child: Container(
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: kBg,
-          border: Border.all(color: kBg, width: 2),
-        ),
-        child: Text(
-          initials,
-          style: const TextStyle(
-            fontSize: 23,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            color: kAccentDeep,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 18,
-            height: 1.1,
-            fontWeight: FontWeight.w800,
-            color: kInk,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 11.5, color: kMuted)),
-      ],
-    );
-  }
-}
-
-class _StatDivider extends StatelessWidget {
-  const _StatDivider({this.height = 28});
-
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(width: 1, height: height, color: kLine);
-  }
-}
-
-class _KitchenStat extends StatelessWidget {
-  const _KitchenStat({
-    required this.icon,
-    required this.value,
-    required this.label,
-    required this.background,
-    required this.foreground,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-  final Color background;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, size: 19, color: foreground),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 19,
-            height: 1,
-            fontWeight: FontWeight.w800,
-            color: kInk,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 10.5, color: kMuted),
-        ),
-      ],
-    );
-  }
-}
-
-/// One compact saved-recipe row that opens the full recipe.
-class _SavedRecipeRow extends StatelessWidget {
-  const _SavedRecipeRow({required this.recipe, required this.onTap});
-
-  final Recipe recipe;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: <Color>[kCream, kAccentWash],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kCreamLine),
-                ),
-                child: const Icon(
-                  LucideIcons.utensils,
-                  size: 20,
-                  color: kAccentSky,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      recipe.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: kInk,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${recipe.cookTimeMinutes} min · ${recipe.calories} kcal',
-                      style: const TextStyle(fontSize: 11.5, color: kMuted),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(LucideIcons.chevron_right, size: 17, color: kMuted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A tappable preference row. [trailing] is usually a value + chevron, or a
-/// switch for on/off settings.
 class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.icon,
@@ -936,107 +893,411 @@ class _SettingRow extends StatelessWidget {
   }
 }
 
-/// Value + chevron for preference rows.
-class _RowValue extends StatelessWidget {
-  const _RowValue(this.value);
+class _PickedPhoto {
+  const _PickedPhoto(this.bytes, this.name);
 
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: kMuted,
-          ),
-        ),
-        const SizedBox(width: 3),
-        const Icon(LucideIcons.chevron_right, size: 17, color: kMuted),
-      ],
-    );
-  }
+  final Uint8List bytes;
+  final String name;
 }
 
-/// Local-only identity editor. Pops with `(name, handle)`.
-class _EditProfileDialog extends StatefulWidget {
-  const _EditProfileDialog({required this.name, required this.handle});
+class _ProfileDraft {
+  const _ProfileDraft({
+    required this.name,
+    required this.username,
+    this.avatarKey,
+    this.removeAvatar = false,
+  });
 
   final String name;
-  final String handle;
-
-  @override
-  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+  final String username;
+  final String? avatarKey;
+  final bool removeAvatar;
 }
 
-class _EditProfileDialogState extends State<_EditProfileDialog> {
+class _EditProfileSheet extends StatefulWidget {
+  const _EditProfileSheet({
+    required this.api,
+    required this.name,
+    required this.username,
+    this.avatarUrl,
+  });
+
+  final PicnicApi api;
+  final String name;
+  final String username;
+  final String? avatarUrl;
+
+  @override
+  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<_EditProfileSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final ImagePicker _picker = ImagePicker();
   late final TextEditingController _name = TextEditingController(
     text: widget.name,
   );
-  late final TextEditingController _handle = TextEditingController(
-    text: widget.handle,
+  late final TextEditingController _username = TextEditingController(
+    text: widget.username,
   );
+  _PickedPhoto? _photo;
+  bool _removeAvatar = false;
+  bool _saving = false;
+  String? _error;
 
   @override
   void dispose() {
     _name.dispose();
-    _handle.dispose();
+    _username.dispose();
     super.dispose();
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-    String handle = _handle.text.trim();
-    if (!handle.startsWith('@')) handle = '@$handle';
-    Navigator.of(context).pop((_name.text.trim(), handle));
+  bool get _hasPhoto =>
+      _photo != null ||
+      (!_removeAvatar && (widget.avatarUrl?.trim().isNotEmpty ?? false));
+
+  String get _initials {
+    final List<String> parts = _name.text
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((String part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    return parts
+        .take(2)
+        .map((String part) => part.substring(0, 1).toUpperCase())
+        .join();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit profile'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Name'),
-              validator: (String? value) =>
-                  value == null || value.trim().isEmpty
-                  ? 'Add your name'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _handle,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: 'Handle',
-                helperText: 'Starts with @',
+  Future<void> _pickPhoto() async {
+    if (_saving) return;
+    final ImageSource? source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: kBg,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext context) {
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Text(
+                  'Profile photo',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: kInk,
+                  ),
+                ),
               ),
-              onFieldSubmitted: (_) => _save(),
-              validator: (String? value) =>
-                  value == null || value.trim().isEmpty ? 'Add a handle' : null,
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: const Icon(LucideIcons.camera, color: kAccent),
+                title: const Text('Take a photo'),
+                onTap: () => Navigator.of(context).pop(ImageSource.camera),
+              ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: const Icon(LucideIcons.image, color: kAccent),
+                title: const Text('Choose from gallery'),
+                onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (source == null || !mounted) return;
+    try {
+      final XFile? file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (file == null || !mounted) return;
+      final Uint8List bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _photo = _PickedPhoto(bytes, file.name);
+        _removeAvatar = false;
+        _error = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      final String target = source == ImageSource.camera
+          ? 'camera'
+          : 'photo library';
+      setState(() => _error = 'Could not open the $target.');
+    }
+  }
+
+  void _removeCurrentPhoto() {
+    if (_saving) return;
+    setState(() {
+      _photo = null;
+      _removeAvatar = true;
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    String? avatarKey;
+    final _PickedPhoto? photo = _photo;
+    if (photo != null) {
+      try {
+        final image = await widget.api.uploadImage(
+          photo.bytes,
+          filename: photo.name,
+        );
+        avatarKey = image.key;
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _error = error.message;
+        });
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _error = 'Could not upload your photo. Try again.';
+        });
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    String username = _username.text.trim().replaceFirst('@', '');
+    Navigator.of(context).pop(
+      _ProfileDraft(
+        name: _name.text.trim(),
+        username: username,
+        avatarKey: avatarKey,
+        removeAvatar: _removeAvatar,
+      ),
+    );
+  }
+
+  Widget _avatarPreview() {
+    const double size = 88;
+    return Center(
+      child: GestureDetector(
+        onTap: _saving ? null : _pickPhoto,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Container(
+              width: size,
+              height: size,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: kLine, width: 2),
+              ),
+              child: _avatarContent(size),
+            ),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: kAccent,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: kBg, width: 2),
+                ),
+                child: const Icon(
+                  LucideIcons.camera,
+                  size: 14,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ],
         ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+    );
+  }
+
+  Widget _avatarContent(double size) {
+    final _PickedPhoto? photo = _photo;
+    if (photo != null) {
+      return Image.memory(
+        photo.bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        frameBuilder: imageRevealFrameBuilder,
+      );
+    }
+    final String? source = widget.avatarUrl?.trim();
+    if (!_removeAvatar && source != null && source.isNotEmpty) {
+      return Image.network(
+        source,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        frameBuilder: imageRevealFrameBuilder,
+        errorBuilder: (_, _, _) => _monogram(size),
+      );
+    }
+    return _monogram(size);
+  }
+
+  Widget _monogram(double size) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      color: kAccentWash,
+      child: Text(
+        _initials,
+        style: TextStyle(
+          fontSize: size * 0.32,
+          fontWeight: FontWeight.w800,
+          color: kAccentDeep,
         ),
-        TextButton(onPressed: _save, child: const Text('Save')),
-      ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  'Edit profile',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: kInk,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Update how your name and username appear across Picnic.',
+                  style: TextStyle(fontSize: 13.5, height: 1.4, color: kMuted),
+                ),
+                const SizedBox(height: 16),
+                _avatarPreview(),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    TextButton.icon(
+                      onPressed: _saving ? null : _pickPhoto,
+                      icon: const Icon(LucideIcons.camera, size: 17),
+                      label: Text(_hasPhoto ? 'Change photo' : 'Add photo'),
+                    ),
+                    if (_hasPhoto)
+                      TextButton.icon(
+                        onPressed: _saving ? null : _removeCurrentPhoto,
+                        style: TextButton.styleFrom(foregroundColor: kAlert),
+                        icon: const Icon(LucideIcons.trash, size: 16),
+                        label: const Text('Remove'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                  onChanged: (_) => setState(() {}),
+                  validator: (String? value) =>
+                      value == null || value.trim().isEmpty
+                      ? 'Add your name'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _username,
+                  textInputAction: TextInputAction.done,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    helperText: 'Letters, numbers, dots and underscores',
+                  ),
+                  onFieldSubmitted: (_) => _save(),
+                  validator: (String? value) {
+                    final String username = (value ?? '').trim().replaceFirst(
+                      '@',
+                      '',
+                    );
+                    if (!RegExp(r'^[a-zA-Z0-9_.]{3,30}$').hasMatch(username)) {
+                      return 'Use 3-30 letters, numbers, dots or underscores';
+                    }
+                    return null;
+                  },
+                ),
+                if (_error != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kAlertBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: kAlert,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                PrimaryButton(
+                  label: _saving ? 'Saving…' : 'Save changes',
+                  onTap: _saving ? null : _save,
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

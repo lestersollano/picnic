@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'soft_loading_gradient.dart';
 
 /// The pastel artwork shipped in `assets/images/`.
 ///
@@ -48,14 +49,24 @@ class _AppBackgroundState extends State<AppBackground>
   /// decode never makes the background pop in at full strength.
   bool _fadeStarted = false;
 
+  /// The soft gradient behind the artwork while it decodes.
+  bool _showLoadingGradient = true;
+
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: _fadeDuration);
+    _controller.addStatusListener(_handleFadeStatus);
     _fade = CurvedAnimation(
       parent: _controller,
       curve: const Interval(0.1, 1, curve: Curves.easeOutCubic),
     );
+  }
+
+  void _handleFadeStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      setState(() => _showLoadingGradient = false);
+    }
   }
 
   @override
@@ -99,13 +110,24 @@ class _AppBackgroundState extends State<AppBackground>
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        // White canvas the page arrives on; stays visible until the fade.
-        const ColoredBox(color: kBg),
+        // A soft looping gradient holds the page until the artwork decodes.
+        if (_showLoadingGradient)
+          const SoftLoadingGradient(cycles: 2)
+        else
+          const ColoredBox(color: kBg),
         Image.asset(
           kBackgroundImages[_index],
           fit: BoxFit.cover,
           cacheWidth: cacheWidth,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          errorBuilder: (_, _, _) {
+            // Stop the loop if the artwork cannot be decoded at all.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _showLoadingGradient) {
+                setState(() => _showLoadingGradient = false);
+              }
+            });
+            return const SizedBox.shrink();
+          },
           frameBuilder: (_, Widget child, int? frame, bool sync) {
             if (sync || frame != null) _startFade();
             return FadeTransition(opacity: _fade, child: child);

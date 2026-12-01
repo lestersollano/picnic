@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picnic/main.dart';
@@ -6,6 +7,9 @@ import 'package:picnic/screens/fridge_snap_screen.dart';
 import 'package:picnic/screens/home_screen.dart';
 import 'package:picnic/theme/app_theme.dart';
 import 'package:picnic/theme/page_transitions.dart';
+import 'package:picnic/widgets/island_nav_bar.dart';
+
+import 'fakes.dart';
 
 /// The visible opacity of a route, i.e. the product of the fades nested above
 /// [page]. Fades *inside* the page (such as the background image load fade) are
@@ -19,6 +23,23 @@ double _pageOpacity(WidgetTester tester, Finder page) {
         1,
         (double opacity, FadeTransition fade) => opacity * fade.opacity.value,
       );
+}
+
+/// The opacity actually painted for a widget, following render-tree ancestors.
+///
+/// [OverlayPortal] children sit below their host in the element tree but are
+/// reparented into the route's [Overlay] for painting, so the element-tree
+/// helper above would report fades that never reach the screen.
+double _paintedOpacity(WidgetTester tester, Finder finder) {
+  double opacity = 1;
+  RenderObject? node = tester.renderObject(finder);
+  while (node != null) {
+    if (node is RenderAnimatedOpacity) {
+      opacity *= node.opacity.value;
+    }
+    node = node.parent;
+  }
+  return opacity;
 }
 
 void main() {
@@ -38,7 +59,9 @@ void main() {
   testWidgets('the empty frame is the app white canvas', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const FridgeApp());
+    final FakeApi api = FakeApi();
+    final auth = await signedInAuth(api);
+    await tester.pumpWidget(FridgeApp(api: api, auth: auth));
     await tester.pump();
 
     final ColoredBox backdrop = tester.widget<ColoredBox>(
@@ -50,9 +73,8 @@ void main() {
   testWidgets('push fades out, shows the empty screen, then fades in', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      MaterialApp(theme: buildAppTheme(), home: const HomeScreen()),
-    );
+    await tester.pumpWidget(testApp(const HomeScreen(), api: FakeApi()));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(LucideIcons.camera));
     await tester.pump(); // The route animation starts at t = 0.
@@ -86,9 +108,8 @@ void main() {
   testWidgets('pop fades out, shows the empty screen, then fades back in', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      MaterialApp(theme: buildAppTheme(), home: const HomeScreen()),
-    );
+    await tester.pumpWidget(testApp(const HomeScreen(), api: FakeApi()));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(LucideIcons.camera));
     await tester.pumpAndSettle();
 
@@ -119,6 +140,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FridgeSnapScreen), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the island nav bar is immune to the page fade', (
+    WidgetTester tester,
+  ) async {
+    final FakeApi api = FakeApi();
+    final auth = await signedInAuth(api);
+    await tester.pumpWidget(testApp(const HomeScreen(), api: api, auth: auth));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(LucideIcons.user));
+    await tester.pump();
+    await tester.pump(kPageTransitionDuration * 0.25);
+
+    // The outgoing page is mid-fade...
+    expect(
+      _pageOpacity(tester, find.byType(HomeScreen)),
+      inExclusiveRange(0.0, 1.0),
+    );
+
+    // ...but every island painted at that moment is still fully opaque.
+    final Finder navBars = find.byType(IslandNavBar);
+    expect(navBars, findsWidgets);
+    for (int i = 0; i < navBars.evaluate().length; i++) {
+      expect(_paintedOpacity(tester, navBars.at(i)), moreOrLessEquals(1.0));
+    }
+
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<IslandNavBar>(find.byType(IslandNavBar)).currentIndex,
+      3,
+    );
     expect(tester.takeException(), isNull);
   });
 }

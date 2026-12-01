@@ -7,16 +7,24 @@ import 'package:image_picker/image_picker.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
-import '../widgets/circle_icon_button.dart';
+import '../widgets/app_nav_items.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/dashed_rounded_border_painter.dart';
 import '../widgets/error_dialog.dart';
 import '../widgets/flat_app_bar.dart';
+import '../widgets/image_reveal.dart';
+import '../widgets/island_nav_bar.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/screen_title.dart';
+import 'account_screen.dart';
 import 'loading/fridge_scan_loading_screen.dart';
+import 'recipe_library_screen.dart';
 
 const double kImageMaxSide = 1024;
 const int kImageQuality = 80;
+
+/// How many photos one fridge scan can gather.
+const int _maxPhotos = 20;
 
 /// The “Add more photos” card's shape and side padding. Selected photos are
 /// sized to match the card's height.
@@ -41,6 +49,8 @@ class FridgeSnapScreen extends StatefulWidget {
 }
 
 class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
+  static const int _fridgeTab = 1;
+
   final ImagePicker _picker = ImagePicker();
   final List<_SnapPhoto> _photos = <_SnapPhoto>[];
 
@@ -52,17 +62,49 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
     return _SnapPhoto(bytes, aspectRatio);
   }
 
+  int get _remainingPhotoSlots => _maxPhotos - _photos.length;
+
+  void _onNavSelected(int index) {
+    if (index == _fridgeTab) return;
+    final NavigatorState navigator = Navigator.of(context);
+    navigator.popUntil((Route<dynamic> route) => route.isFirst);
+    if (index == 0) return;
+    if (index == 2) {
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const RecipeLibraryScreen()),
+      );
+      return;
+    }
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+    );
+  }
+
+  void _showPhotoLimit() {
+    showAppToast(context, 'You can add up to $_maxPhotos photos per scan.');
+  }
+
   Future<void> _addFromGallery() async {
+    final int remaining = _remainingPhotoSlots;
+    if (remaining <= 0) {
+      _showPhotoLimit();
+      return;
+    }
     try {
-      final files = await _picker.pickMultiImage(
+      final List<XFile> files = await _picker.pickMultiImage(
         maxWidth: kImageMaxSide,
         maxHeight: kImageMaxSide,
         imageQuality: kImageQuality,
+        limit: remaining,
       );
       if (files.isEmpty) return;
-      final list = <_SnapPhoto>[for (final f in files) await _readPhoto(f)];
+      // The picker's own limit is only advisory on some platforms, so trim
+      // whatever comes back to the number of slots still available.
+      final List<XFile> accepted = files.take(remaining).toList();
+      final list = <_SnapPhoto>[for (final f in accepted) await _readPhoto(f)];
       if (!mounted) return;
       setState(() => _photos.addAll(list));
+      if (files.length > accepted.length) _showPhotoLimit();
     } catch (e) {
       if (!mounted) return;
       await showErrorDialog(context, 'Could not open the gallery.\n$e');
@@ -70,6 +112,10 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
   }
 
   Future<void> _addFromCamera() async {
+    if (_remainingPhotoSlots <= 0) {
+      _showPhotoLimit();
+      return;
+    }
     try {
       final file = await _picker.pickImage(
         source: ImageSource.camera,
@@ -106,9 +152,7 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
       await showErrorDialog(context, 'Unexpected error: ${failure.error}');
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('No food detected. Try another photo.')),
-    );
+    showAppToast(context, 'No food detected. Try another photo.');
   }
 
   @override
@@ -118,12 +162,11 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: flatAppBar(),
-        body: Column(
+        body: Stack(
           children: <Widget>[
-            Expanded(
+            Positioned.fill(
               child: SafeArea(
                 top: false,
-                bottom: false,
                 child: LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints constraints) {
                     // The gallery card spans the content width minus its side
@@ -132,7 +175,9 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
                         (constraints.maxWidth - 2 * _galleryInset) /
                         _galleryAspectRatio;
                     return SingleChildScrollView(
-                      padding: const EdgeInsets.only(bottom: 24),
+                      padding: const EdgeInsets.only(
+                        bottom: bottomContentInset,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
@@ -155,6 +200,8 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
                             const SizedBox(height: 20),
                             _photoStrip(n, cardHeight),
                           ],
+                          const SizedBox(height: 26),
+                          _footer(n),
                         ],
                       ),
                     );
@@ -162,7 +209,13 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
                 ),
               ),
             ),
-            _footer(n),
+            OverlayIslandNavBar(
+              bar: IslandNavBar(
+                items: kAppNavItems,
+                currentIndex: _fridgeTab,
+                onSelected: _onNavSelected,
+              ),
+            ),
           ],
         ),
       ),
@@ -193,13 +246,17 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       const Icon(
-                        Icons.photo_camera_rounded,
+                        Icons.photo_library_rounded,
                         size: 58,
                         color: kAccentSky,
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        n == 0 ? 'Add from gallery' : 'Add more photos',
+                        n >= _maxPhotos
+                            ? 'Photo limit reached'
+                            : n == 0
+                            ? 'Add from gallery'
+                            : 'Add more photos',
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -278,6 +335,7 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
                 photo.bytes,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
+                frameBuilder: imageRevealFrameBuilder,
               ),
             ),
           ),
@@ -307,52 +365,72 @@ class _FridgeSnapScreenState extends State<FridgeSnapScreen> {
     );
   }
 
-  Widget _footer(int n) {
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+  /// The camera shortcut beside the primary action: a secondary button built
+  /// from the same gradient-and-shadow recipe as [PrimaryButton], but in the
+  /// lighter accent wash so the "Next" action stays dominant.
+  Widget _cameraButton() {
+    final BorderRadius radius = BorderRadius.circular(kRadius);
+    return Tooltip(
+      message: 'Take a photo',
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.82),
-          borderRadius: BorderRadius.circular(34),
+          borderRadius: radius,
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[kBg, kAccentWash],
+          ),
+          border: Border.all(color: kAccentLight.withValues(alpha: 0.8)),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: kAccent.withValues(alpha: 0.10),
-              blurRadius: 30,
-              offset: const Offset(0, 10),
+              color: kAccent.withValues(alpha: 0.20),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: <Widget>[
-              CircleIconButton(
-                icon: LucideIcons.camera,
-                tooltip: 'Take a photo',
-                size: 72,
-                iconSize: 28,
-                onTap: _addFromCamera,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _addFromCamera,
+            splashColor: kAccent.withValues(alpha: 0.12),
+            highlightColor: kAccent.withValues(alpha: 0.06),
+            child: const SizedBox.square(
+              dimension: 56,
+              child: Icon(
+                LucideIcons.camera,
+                size: 26,
+                color: kAccentDeep,
+                semanticLabel: 'Take a photo',
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: PrimaryButton(
-                  label: 'Next',
-                  trailingIcon: LucideIcons.arrow_right,
-                  height: 64,
-                  borderRadius: 999,
-                  textStyle: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.2,
-                    color: Colors.white,
-                  ),
-                  onTap: n == 0 ? null : _next,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _footer(int n) {
+    // Same treatment as the review items page: the primary action sits directly
+    // on the background with the shared height and corner radius. It lives in
+    // the scroll content, just below the photos, rather than pinned to the
+    // bottom of the screen.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: <Widget>[
+          _cameraButton(),
+          const SizedBox(width: 12),
+          Expanded(
+            child: PrimaryButton(
+              label: 'Next',
+              trailingIcon: LucideIcons.arrow_right,
+              onTap: n == 0 ? null : _next,
+            ),
+          ),
+        ],
       ),
     );
   }

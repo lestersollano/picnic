@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:picnic/models/food_item.dart';
 import 'package:picnic/screens/loading/recipes_loading_screen.dart';
 import 'package:picnic/screens/review_items_screen.dart';
-import 'package:picnic/services/fridge_service.dart';
-import 'package:picnic/theme/app_theme.dart';
+
+import 'fakes.dart';
 
 void main() {
-  Widget buildReview({List<FoodItem>? items}) => MaterialApp(
-    theme: buildAppTheme(),
-    home: ReviewItemsScreen(items: items ?? <FoodItem>[FoodItem(name: 'Milk')]),
+  late FakeApi api;
+  setUp(() => api = FakeApi());
+
+  Widget buildReview({List<FoodItem>? items}) => testApp(
+    ReviewItemsScreen(items: items ?? <FoodItem>[FoodItem(name: 'Milk')]),
+    api: api,
   );
 
   testWidgets('item names are edited directly in the card', (tester) async {
@@ -308,7 +311,7 @@ void main() {
     // Unmount before the fake request finishes, then let its timer run out so
     // the test ends cleanly.
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(kFakeDelay + const Duration(seconds: 1));
+    await tester.pump(api.suggestDelay + const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
 }

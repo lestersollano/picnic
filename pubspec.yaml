@@ -33,6 +33,7 @@ dependencies:
     flutter_lucide: ^1.80.0
     image_picker: ^1.1.2
     http: ^1.2.2
+    shared_preferences: ^2.5.3
     video_player: ^2.14.1
 
 dev_dependencies:
@@ -66,6 +67,9 @@ flutter:
         - assets/images/background_1.jpeg
         - assets/images/background_2.jpeg
         - assets/images/background_3.jpeg
+        - assets/images/full_size.png
+        - assets/images/onboarding1.jpeg
+        - assets/images/onboarding2.jpeg
 
     # Rounded geometric sans used across the app (SIL Open Font License).
     fonts:
@@ -112,10 +116,13 @@ flutter:
     # see https://flutter.dev/to/font-from-package
 
 # Launcher/app icons generated from the fridge mascot artwork.
-# The logo is not shown in the UI; regenerate platform icons with:
+# Android uses its own icon (assets/images/full_size.png); every other
+# platform keeps the mascot. The same artwork is bundled as the in-app logo
+# (lib/widgets/app_logo.dart); regenerate platform icons with:
 #   dart run flutter_launcher_icons
 flutter_launcher_icons:
     image_path: "assets/images/mascot_3d_2.png"
+    image_path_android: "assets/images/full_size.png"
     android: true
     ios: true
     remove_alpha_ios: true

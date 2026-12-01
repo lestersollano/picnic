@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'page_transitions.dart';
 
-// Palette sampled from assets/images/mascot.png: the fridge's cream shell,
-// periwinkle-blue trim, navy outline, bright blue camera and blush cheeks.
-// Screens sit on pastel photo backgrounds; the tint lives in the surfaces.
+// Palette sampled from assets/images/mascot.png: periwinkle-blue trim, navy
+// outline, bright blue camera and blush cheeks. Screens sit on pastel photo
+// backgrounds; secondary surfaces stay neutral white so nothing reads beige.
 
 /// Surface white for cards, sheets and controls that float over the
 /// app-wide background artwork (see `widgets/app_background.dart`).
@@ -42,9 +43,10 @@ const Color kLine = Color(0xFFE3EBF6);
 /// Secondary text.
 const Color kMuted = Color(0xFF5E6C85);
 
-/// Warm cream from the mascot's shell, used for soft secondary surfaces.
-const Color kCream = Color(0xFFFDF5ED);
-const Color kCreamLine = Color(0xFFF2E6DA);
+/// Soft secondary surfaces: plain white, matching [kBg]. Panels and inputs
+/// separate themselves with the [kCreamLine] hairline instead of a tint.
+const Color kCream = kBg;
+const Color kCreamLine = kLine;
 
 /// Blush from the mascot's cheeks.
 const Color kBlush = Color(0xFFFCB2A8);
@@ -54,16 +56,33 @@ const Color kBlushWash = Color(0xFFFDEAE6);
 const Color kAlert = Color(0xFFA95048);
 const Color kAlertBg = Color(0xFFFDEAE6);
 
-/// Image placeholder surface.
-const Color kPh = Color(0xFFF7F1E8);
+/// Image and empty-state placeholder surface: neutral grey, never warm.
+const Color kPh = Color(0xFFF6F6F6);
 
-/// Nutrition chip trio: blush (kcal), blue (protein), cream (fat).
+/// Nutrition chip trio: blush (kcal), blue (protein), neutral (fat).
 const Color kFatFg = kInk;
-const Color kFatBg = kCream;
+const Color kFatBg = kLoadingBg;
 const Color kProteinBg = kAccentWash;
 
 const double kRadius = 16;
 const double kRadiusLg = 20;
+
+/// The app is light-only (see [MaterialApp.themeMode]), so the platform chrome
+/// always gets the light-app treatment: dark status-bar icons over the white
+/// canvas, on both platforms.
+///
+/// This has to be declared explicitly. Flutter derives the status-bar icons
+/// from the brightness of whatever is painted behind them, and the app bars are
+/// transparent (see `flatAppBar`), which Flutter reads as black and answers
+/// with white icons on a white page. Pointing every app bar at this style keeps
+/// the clock and battery legible on every screen.
+const SystemUiOverlayStyle kLightSystemUiOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+  systemNavigationBarColor: kBg,
+  systemNavigationBarIconBrightness: Brightness.dark,
+);
 
 ThemeData buildAppTheme() {
   final ColorScheme scheme =
@@ -139,14 +158,7 @@ ThemeData buildAppTheme() {
         fontWeight: FontWeight.w700,
         color: kInk,
       ),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: kInk,
-      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
-      actionTextColor: kAccentLight,
-      behavior: SnackBarBehavior.floating,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      systemOverlayStyle: kLightSystemUiOverlayStyle,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: kBg,
